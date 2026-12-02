@@ -731,7 +731,7 @@ def cached_setup_chart_history(exchange, preferred, proxy, symbol, tf):
 @st.cache_data(ttl=30, show_spinner=False)
 def cached_shortlist(exchange, top, min_vol, max_stop_atr,
                      risk_pct, equity, proxy, swing_only=False):
-    from strategy.shortlist import PAIRS, scan_pair, shortlist, signal_window
+    from strategy.shortlist import PAIRS, scan_pair, shortlist, signal_window, diagnose_pair
 
     cfg = build_cfg(exchange, top, min_vol, "5m", 2.0, max_stop_atr, risk_pct, equity)
     ex, venue = _resolve(cfg, exchange, proxy)
@@ -740,6 +740,7 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
     charts = {}
     complete = 0
     swing_checked = 0
+    gate_counts = {}
     pairs = (("4h", "30m"),) if swing_only else PAIRS
     timeframes = tuple(dict.fromkeys(tf for pair in pairs for tf in pair))
     for symbol in symbols:
@@ -753,6 +754,9 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
             complete += 1
             swing_checked += int(htf == "4h")
             results = scan_pair(low_symbol, high, low, cfg, htf, ltf, now)
+            if not results:
+                gate = diagnose_pair(high, low, cfg, htf, ltf, now)
+                gate_counts[gate] = gate_counts.get(gate, 0) + 1
             if results:
                 candidates.extend(results)
                 step = pd.Timedelta(minutes=chart_minutes(ltf))
@@ -764,6 +768,7 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
     swing_qualified = len({setup.symbol for setup in fresh if setup.meta["htf"] == "4h"})
     selected = shortlist(fresh)
     audit = {
+        "strategy_gate_counts": gate_counts,
         "pairs_expected": len(symbols) * len(pairs),
         "pairs_loaded": complete,
         "pairs_unavailable": len(symbols) * len(pairs) - complete,
@@ -1225,6 +1230,18 @@ if MODE == "Trade":
                            f"scan ended {scan_time:%H:%M:%S} UTC")
                 st.caption(f"4h / 30m: {swing_checked}/{coins} pairs loaded · "
                            f"{swing_qualified} coins qualified at scan time")
+                with st.expander("Strategy gate diagnostics · pairs without setup", expanded=not rows):
+                    counts = audit.get("strategy_gate_counts", {})
+                    if counts:
+                        st.dataframe(pd.DataFrame(sorted(counts.items(), key=lambda item: -item[1]),
+                                                 columns=["First observed checkpoint", "Pairs"]),
+                                     use_container_width=True, hide_index=True)
+                    else:
+                        st.caption("No pairs without a setup were available for diagnosis.")
+                    st.caption("Read-only diagnostic of the latest closed candles. For 4h swing "
+                               "setups, the actual strategy also checks earlier confirmation candles; "
+                               "this table is a checkpoint indicator, not an exact rejection trace. "
+                               "No trading thresholds were changed.")
                 with st.expander("Full filter funnel · scan diagnostics", expanded=not rows):
                     st.dataframe(pd.DataFrame([
                         ("Expected timeframe pairs", audit["pairs_expected"]),

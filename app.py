@@ -1185,7 +1185,7 @@ if MODE == "Trade":
                             st.write(f"- {reason}")
                         chart_tf_choice = st.selectbox(
                             "Chart timeframe (view only)",
-                            list(dict.fromkeys([m["ltf"], m["htf"], "30m", "1h", "4h"])),
+                            list(dict.fromkeys([m["ltf"], m["htf"], "3m", "5m", "15m", "30m", "1h", "4h"])),
                             key=f"setup-chart-tf-{s.symbol}-{m['htf']}-{m['ltf']}")
                         refresh_key = f"chart-refresh-{s.symbol}-{m['htf']}-{m['ltf']}"
                         if st.button("↻ Refresh chart only", key=refresh_key,

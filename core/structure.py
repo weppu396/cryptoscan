@@ -74,11 +74,27 @@ def build_structure(df: pd.DataFrame, cfg) -> pd.DataFrame:
         if len(highs) >= 2:
             sw_high[t] = highs[-2]["price"]
 
-        if highs and highs[-1]["idx"] > broken_high and close[t] > act_h[t]:
-            (bos_up if state == "up" else ch_up)[t] = True
+        # A structural break must exceed a previously confirmed wick level.
+        # Do not relabel a countertrend break as BOS just because the newly
+        # confirmed pivots changed the trend on this same candle.
+        prior_state = trend[t - 1] if t > 0 else "unclear"
+        if (highs and highs[-1]["confirmed_at"] < t
+                and highs[-1]["idx"] > broken_high
+                and close[t] > act_h[t]
+                and (t == 0 or close[t - 1] <= act_h[t])):
+            if prior_state == "up":
+                bos_up[t] = True
+            elif prior_state == "down":
+                ch_up[t] = True
             broken_high = highs[-1]["idx"]
-        if lows and lows[-1]["idx"] > broken_low and close[t] < act_l[t]:
-            (bos_dn if state == "down" else ch_dn)[t] = True
+        if (lows and lows[-1]["confirmed_at"] < t
+                and lows[-1]["idx"] > broken_low
+                and close[t] < act_l[t]
+                and (t == 0 or close[t - 1] >= act_l[t])):
+            if prior_state == "down":
+                bos_dn[t] = True
+            elif prior_state == "up":
+                ch_dn[t] = True
             broken_low = lows[-1]["idx"]
 
     return pd.DataFrame({

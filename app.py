@@ -1170,7 +1170,8 @@ if MODE == "Trade":
                         from chart_axes import add_independent_axis_controls
                         add_independent_axis_controls(figure, figure.layout.xaxis.range, price_range)
                         st.plotly_chart(figure, use_container_width=True,
-                                        key=f"shortlist-{s.symbol}-{m['htf']}-{m['ltf']}")
+                                        key=f"shortlist-{s.symbol}-{m['htf']}-{m['ltf']}",
+                                        config={"scrollZoom": True, "displaylogo": False})
 
 
 with T["SMC"]:

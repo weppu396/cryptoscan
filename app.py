@@ -1187,15 +1187,31 @@ if MODE == "Trade":
                             "Chart timeframe (view only)",
                             list(dict.fromkeys([m["ltf"], m["htf"], "30m", "1h", "4h"])),
                             key=f"setup-chart-tf-{s.symbol}-{m['htf']}-{m['ltf']}")
+                        refresh_key = f"chart-refresh-{s.symbol}-{m['htf']}-{m['ltf']}"
+                        if st.button("↻ Refresh chart only", key=refresh_key,
+                                     help="Reload latest exchange candles without rerunning the scan or changing the original signal."):
+                            cached_setup_chart_history.clear()
+                            st.session_state[refresh_key + "-requested"] = True
                         chart_candles = candles
-                        if chart_tf_choice != m["ltf"]:
+                        if (chart_tf_choice != m["ltf"]
+                                or st.session_state.get(refresh_key + "-requested", False)):
                             try:
-                                chart_candles = cached_setup_chart_history(
+                                refreshed = cached_setup_chart_history(
                                     exch, venue, proxy.strip() or None,
                                     s.symbol, chart_tf_choice)
+                                if refreshed is not None and len(refreshed) >= 10:
+                                    chart_candles = refreshed
+                                else:
+                                    st.warning("Fresh candles unavailable; showing the scan snapshot.")
                             except Exception as err:
-                                chart_candles = None
-                                st.warning(f"Could not load {chart_tf_choice} candles: {err}")
+                                st.warning(f"Could not refresh {chart_tf_choice} candles: {err}")
+                        if chart_candles is not None and len(chart_candles) >= 10:
+                            last_bar = pd.Timestamp(chart_candles.index[-1])
+                            if last_bar.tzinfo is None:
+                                last_bar = last_bar.tz_localize("UTC")
+                            st.caption(f"Latest loaded candle starts {last_bar:%d %b %H:%M} UTC "
+                                       f"({last_bar.tz_convert('Asia/Kolkata'):%d %b %H:%M} IST). "
+                                       "This is candle data, not a live quote; signal levels are unchanged.")
                         if chart_candles is None or len(chart_candles) < 10:
                             st.warning(f"{chart_tf_choice} candles not available from the selected venue; showing {m['ltf']} instead.")
                             chart_candles = candles

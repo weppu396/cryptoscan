@@ -1050,8 +1050,8 @@ with T["Overview"]:
             st.error(f"{type(e).__name__}: {e}")
 
     dctx = st.session_state.get("detail_ctx")
-    if dctx and LIVE_OK and st.toggle("Live ticks", key="detail_live"):
-        live.render(dctx["ex"], dctx["sym"], "long", "detail_live_seed")
+    if dctx and LIVE_OK and st.toggle("Live candles", key="detail_live"):
+        live.render(dctx["ex"], dctx["sym"], "long", "detail_live_seed", chart_type="candles")
 
     st.divider()
     ui.section("Movers", "Largest 24h moves in the top 100.")

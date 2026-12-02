@@ -2,6 +2,7 @@
 from dataclasses import replace
 
 import streamlit as st
+import axis_drag_chart
 import pandas as pd
 
 import chart
@@ -68,7 +69,7 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                 plan = {"entry": s.entry, "sl": s.stop, "tp1": s.tp1,
                         "tp2": s.tp2, "bos_level": s.meta.get("bos_level"),
                         "bos_time": s.meta.get("bos_time")}
-                st.plotly_chart(chart.build(df, cfg, s.direction, plan,
+                axis_drag_chart.plotly_chart(chart.build(df, cfg, s.direction, plan,
                                             chart_tf=ctf, analysis_df=cdf,
                                             htf_df=htf_df, ltf_df=ltf_df,
                                             pair=pair, symbol=s.symbol),

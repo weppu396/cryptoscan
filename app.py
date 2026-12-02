@@ -763,6 +763,44 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
              < signal_window(setup.meta["htf"], setup.meta["ltf"])]
     swing_qualified = len({setup.symbol for setup in fresh if setup.meta["htf"] == "4h"})
     selected = shortlist(fresh)
+    # Fail closed on stop breaches visible since confirmation; do not wait for
+    # the signal timeframe's candle close. This is scan-time, not continuous.
+    safe = []
+    for setup in selected:
+        try:
+            confirmed = pd.Timestamp(setup.meta["confirmed_at"])
+            recent_1m, _ = _load(ex, setup.symbol, "1m", 300, 10)
+            if recent_1m is None or recent_1m.empty:
+                continue
+            if recent_1m.index[0] > confirmed:
+                continue  # Missing history since the setup: unsafe.
+            after = recent_1m.loc[recent_1m.index >= confirmed]
+            if after.empty:
+                continue
+            hit = ((after["high"] >= setup.stop).any()
+                   if setup.direction == "short"
+                   else (after["low"] <= setup.stop).any())
+            if hit:
+                continue
+            ticker = ex.fetch_ticker(setup.symbol)
+            last, stamp = ticker.get("last"), ticker.get("timestamp")
+            if last is None or stamp is None:
+                continue
+            age_ms = int(scan_time.timestamp() * 1000) - int(stamp)
+            if age_ms < 0 or age_ms > 15000:
+                continue
+            last = float(last)
+            if not math.isfinite(last) or last <= 0:
+                continue
+            if (last >= setup.stop if setup.direction == "short"
+                    else last <= setup.stop):
+                continue
+            setup.meta["quote_checked_at"] = scan_time
+            setup.meta["quote_checked_price"] = last
+            safe.append(setup)
+        except Exception:
+            continue  # Fail closed when the venue cannot be verified.
+    selected = safe
     # Retrieve deeper real history only for shortlisted setups, not every scanned coin.
     expanded = {}
     for setup in selected:
@@ -1181,6 +1219,7 @@ if MODE == "Trade":
                                  f"**TP1** {s.tp1:,.9g} ({m['net_tp1']:.2f}R net) · "
                                  f"**TP2** {s.tp2:,.9g} ({m['net_tp2']:.2f}R net) · "
                                  f"**50/50 exits** {m['net_weighted']:.2f}R estimated net")
+                        st.caption("SL checked against 1m wicks and a fresh exchange ticker at scan time only. Not continuous monitoring; always place an exchange-side stop.")
                         for reason in s.reasons:
                             st.write(f"- {reason}")
                         chart_tf_choice = st.selectbox(

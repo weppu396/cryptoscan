@@ -102,6 +102,40 @@ def scan_pair(symbol, high, low, cfg, htf, ltf, now):
     return accepted
 
 
+def diagnose_pair(high, low, cfg, htf, ltf, now):
+    """Read-only checkpoint diagnosis; does not change trading decisions."""
+    try:
+        if high is None or low is None or len(high) < 60 or len(low) < 60:
+            return "INSUFFICIENT_HISTORY"
+        h_step = pd.Timedelta(minutes=chart_minutes(htf))
+        l_step = pd.Timedelta(minutes=chart_minutes(ltf))
+        low = low.loc[low.index + l_step <= now]
+        if len(low) < 60:
+            return "LTF_HISTORY_SHORT"
+        ts = low.index[-1]
+        high = high.loc[high.index + h_step <= ts + l_step]
+        if len(high) < 60:
+            return "HTF_HISTORY_SHORT"
+        if ts + l_step - (high.index[-1] + h_step) >= 2 * h_step:
+            return "HTF_DATA_STALE"
+        structure = run(high, "", htf, cfg)
+        bias = structure.state_at(Layer.EXTERNAL, len(high) - 1)
+        if bias not in ("up", "down"):
+            return "NO_HTF_TREND"
+        direction = "long" if bias == "up" else "short"
+        ind = compute_all(low, cfg)
+        atr = float(ind["atr"].iat[-1])
+        h_atr = float(compute_all(high, cfg)["atr"].iat[-1])
+        if not all(math.isfinite(v) and v > 0 for v in (atr, h_atr)):
+            return "ATR_INVALID"
+        _, points = quality(low, len(low) - 1, atr, direction)
+        if points < 60:
+            return "CANDLE_SCORE_BELOW_60"
+        return "PASSED_EARLY_CHECKS_NO_FINAL_SETUP"
+    except Exception as error:
+        return "DIAGNOSTIC_ERROR_" + type(error).__name__
+
+
 def _scan_closed_pair(symbol, high, low, cfg, htf, ltf, now):
     if high is None or low is None or len(high) < 60 or len(low) < 60:
         return []

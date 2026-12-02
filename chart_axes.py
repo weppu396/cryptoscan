@@ -58,6 +58,23 @@ def add_channel_boundaries(fig, channel):
             hovertemplate=f"{name} · %{{y:,.9g}}<extra></extra>",
         ))
         levels.extend((visible_start, final))
+    # Only annotate timestamps/prices saved by the signal engine; never infer pivots.
+    for key, label in (("anchor_a", "Channel anchor 1"),
+                       ("anchor_b", "Channel anchor 2")):
+        anchor = channel.get(key)
+        if anchor and anchor.get("time") is not None:
+            fig.add_trace(go.Scatter(
+                x=[anchor["time"]], y=[anchor["price"]], mode="markers+text",
+                text=[label], textposition="top center", name=label,
+                marker=dict(size=9, color="#e8c67a"), showlegend=False,
+                hovertemplate=f"{label}: %{{y:,.9g}}<extra></extra>"))
+    if channel.get("confirmation_time") is not None:
+        fig.add_annotation(x=channel["confirmation_time"],
+                           y=channel["confirmation_price"],
+                           text="Channel retest confirmed", showarrow=True,
+                           arrowhead=2, ax=0, ay=-42,
+                           bgcolor="rgba(15,17,22,0.85)",
+                           font=dict(size=10, color="#e9edf5"))
     fig.update_layout(showlegend=True)
     fig.update_xaxes(range=[x0, max(x1, end)])
     return tuple(levels)

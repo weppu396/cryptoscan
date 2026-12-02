@@ -187,6 +187,11 @@ def _scan_closed_pair(symbol, high, low, cfg, htf, ltf, now):
                               {"strategy": "Trend Channel Retest",
                                "channel": {
                                    "start": a_time, "end": close_stamp,
+                                   "anchor_a": {"time": a_time, "price": a_price},
+                                   "anchor_b": {"time": b_time, "price": b_price},
+                                   "confirmation_time": ts,
+                                   "confirmation_price": entry,
+                                   "retest_wick": wick,
                                    "lower": (a_price + min(0, far - near), min(near, far)),
                                    "upper": (a_price + max(0, far - near), max(near, far)),
                                }})

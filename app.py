@@ -18,6 +18,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import requests
 import streamlit as st
+import axis_drag_chart
 
 import auth
 import board
@@ -1033,7 +1034,7 @@ with T["Overview"]:
                         "up" if trend == "up" else "dn" if trend == "down" else "warn")
                 st.caption(" · ".join(notes) or "no clear swing sequence")
                 fig, gaps = _detail_figure(df, detail_tf, symbol=used)
-                st.plotly_chart(fig, use_container_width=True,
+                axis_drag_chart.plotly_chart(fig, use_container_width=True,
                                 config={"scrollZoom": True,
                                         "displaylogo": False})
                 st.caption(
@@ -1169,7 +1170,7 @@ if MODE == "Trade":
                         figure.update_yaxes(range=price_range)
                         from chart_axes import add_independent_axis_controls
                         add_independent_axis_controls(figure, figure.layout.xaxis.range, price_range)
-                        st.plotly_chart(figure, use_container_width=True,
+                        axis_drag_chart.plotly_chart(figure, use_container_width=True,
                                         key=f"shortlist-{s.symbol}-{m['htf']}-{m['ltf']}",
                                         config={"scrollZoom": True, "displaylogo": False})
 
@@ -1250,7 +1251,7 @@ with T["SMC"]:
                     elif d2 is None and display_tf != smc_tf:
                         st.caption(f"{chart_tf} candles unavailable. Showing {smc_tf}.")
                         chart_tf = smc_tf
-                st.plotly_chart(chart.build(disp, cfg, side, plan,
+                axis_drag_chart.plotly_chart(chart.build(disp, cfg, side, plan,
                                             chart_tf=chart_tf, analysis_df=cdf,
                                             htf_df=hdf_c, ltf_df=ldf_c,
                                             pair=(htf_tf, ltf_tf), symbol=used),

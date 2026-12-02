@@ -1172,9 +1172,39 @@ if MODE == "Trade":
                             st.write(f"- {reason}")
                         figure, _ = _detail_figure(candles, m["ltf"], bars=100, symbol=s.symbol)
                         st.caption(f"History: {len(candles)} real candles loaded. Pan left or zoom out for earlier structure; exchange availability may limit older data.")
-                        for level, color in ((s.entry, "#58a6ff"), (s.stop, "#ef6b73"),
-                                             (s.tp1, "#45c895"), (s.tp2, "#45c895")):
-                            figure.add_hline(y=level, line_color=color, opacity=0.65)
+                        # Compact TradingView-style position box, limited to the
+                        # latest chart region rather than full-width price lines.
+                        from datetime import timedelta
+                        from plotly import graph_objects as go
+                        times = candles.index
+                        step = pd.Timedelta(minutes=chart_minutes(m["ltf"]))
+                        x0 = times[-1] - step * 6
+                        x1 = times[-1] + step * 12
+                        profit_color = "rgba(22,199,132,0.19)"
+                        risk_color = "rgba(234,57,67,0.19)"
+                        figure.add_shape(type="rect", x0=x0, x1=x1,
+                                         y0=min(s.entry, s.tp2), y1=max(s.entry, s.tp2),
+                                         fillcolor=profit_color, line=dict(color="#16c784", width=1),
+                                         layer="below")
+                        figure.add_shape(type="rect", x0=x0, x1=x1,
+                                         y0=min(s.entry, s.stop), y1=max(s.entry, s.stop),
+                                         fillcolor=risk_color, line=dict(color="#ea3943", width=1),
+                                         layer="below")
+                        for level, color, label in (
+                            (s.entry, "#58a6ff", "ENTRY"),
+                            (s.stop, "#ef6b73", "SL"),
+                            (s.tp1, "#45c895", "TP1"),
+                            (s.tp2, "#45c895", "TP2"),
+                        ):
+                            figure.add_shape(type="line", x0=x0, x1=x1,
+                                             y0=level, y1=level,
+                                             line=dict(color=color, width=2))
+                            figure.add_annotation(x=x1, y=level, xanchor="left",
+                                                  text=f"{label} {level:,.6g}",
+                                                  showarrow=False, xshift=4,
+                                                  font=dict(size=10, color=color),
+                                                  bgcolor="rgba(15,17,22,0.85)")
+                        st.caption("Position box: green = target, red = risk, blue = entry. Display only; not an order.")
                         lo, hi = figure.layout.yaxis.range
                         levels = (s.entry, s.stop, s.tp1, s.tp2)
                         if m["strategy"] == "Trend Channel Retest" and m.get("channel"):

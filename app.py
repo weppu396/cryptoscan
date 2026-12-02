@@ -763,6 +763,19 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
              < signal_window(setup.meta["htf"], setup.meta["ltf"])]
     swing_qualified = len({setup.symbol for setup in fresh if setup.meta["htf"] == "4h"})
     selected = shortlist(fresh)
+    audit = {
+        "pairs_expected": len(symbols) * len(pairs),
+        "pairs_loaded": complete,
+        "pairs_unavailable": len(symbols) * len(pairs) - complete,
+        "pairs_without_candidate": complete - len({
+            (s.symbol, s.meta["htf"], s.meta["ltf"]) for s in candidates
+        }),
+        "candidates_returned": len(candidates),
+        "expired_before_shortlist": len(candidates) - len(fresh),
+        "fresh_candidates": len(fresh),
+        "not_selected_by_shortlist": len(fresh) - len(selected),
+        "selected_for_stop_check": len(selected),
+    }
     # Track exact rejection reasons without treating missing data as an SL hit.
     rejected = []
     safe = []
@@ -812,6 +825,8 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
         except Exception as error:
             reject(setup, "VERIFICATION_ERROR", type(error).__name__)
     selected = safe
+    audit["rejected_by_stop_quote_check"] = len(rejected)
+    audit["passed_stop_quote_check"] = len(selected)
     # Retrieve deeper real history only for shortlisted setups, not every scanned coin.
     expanded = {}
     for setup in selected:
@@ -828,7 +843,7 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
     return venue, len(symbols), complete, swing_checked, swing_qualified, scan_time, [
         (setup, expanded[(setup.symbol, setup.meta["htf"], setup.meta["ltf"])])
         for setup in selected
-    ], rejected
+    ], rejected, audit
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
@@ -1202,7 +1217,7 @@ if MODE == "Trade":
             if results_key in st.session_state:
                 from strategy.shortlist import signal_window
 
-                venue, coins, complete, swing_checked, swing_qualified, scan_time, rows, rejected = st.session_state[results_key]
+                venue, coins, complete, swing_checked, swing_qualified, scan_time, rows, rejected, audit = st.session_state[results_key]
                 now = pd.Timestamp.now(tz="UTC")
                 rows = [(s, candles) for s, candles in rows
                         if now - s.meta["confirmed_at"] < signal_window(s.meta["htf"], s.meta["ltf"])]
@@ -1210,6 +1225,24 @@ if MODE == "Trade":
                            f"scan ended {scan_time:%H:%M:%S} UTC")
                 st.caption(f"4h / 30m: {swing_checked}/{coins} pairs loaded · "
                            f"{swing_qualified} coins qualified at scan time")
+                with st.expander("Full filter funnel · scan diagnostics", expanded=not rows):
+                    st.dataframe(pd.DataFrame([
+                        ("Expected timeframe pairs", audit["pairs_expected"]),
+                        ("Loaded timeframe pairs", audit["pairs_loaded"]),
+                        ("Unavailable timeframe pairs", audit["pairs_unavailable"]),
+                        ("Loaded pairs returning no candidate", audit["pairs_without_candidate"]),
+                        ("Candidates returned by strategy/confirmation/risk engine", audit["candidates_returned"]),
+                        ("Expired before shortlist", audit["expired_before_shortlist"]),
+                        ("Fresh candidates", audit["fresh_candidates"]),
+                        ("Not selected by ranking/dedup shortlist", audit["not_selected_by_shortlist"]),
+                        ("Selected for SL/quote verification", audit["selected_for_stop_check"]),
+                        ("Rejected by SL/quote verification", audit["rejected_by_stop_quote_check"]),
+                        ("Passed SL/quote verification", audit["passed_stop_quote_check"]),
+                    ], columns=["Stage", "Count"]), use_container_width=True, hide_index=True)
+                    st.caption("The strategy engine applies confirmation and risk rules internally. "
+                               "Pairs returning no candidate cannot yet be split reliably into "
+                               "confirmation versus risk failures; these are not fabricated counts. "
+                               "This funnel reports actual observed stage totals.")
                 with st.expander(f"Validation audit · {len(rejected)} shortlisted setups rejected"):
                     if rejected:
                         st.dataframe(pd.DataFrame(rejected, columns=[

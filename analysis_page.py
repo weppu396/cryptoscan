@@ -1,6 +1,7 @@
 """analysis_page.py - the analysis workflow. Spot and Bot tabs untouched."""
 import pandas as pd
 import streamlit as st
+import axis_drag_chart
 
 import chart2
 import core.lifecycle as lc
@@ -189,7 +190,7 @@ def render(exch, top, min_vol, min_rr, max_stop_atr, risk_pct, equity, proxy,
 
         try:
             frames = {Layer.EXTERNAL: closed, Layer.INTERNAL: closed}
-            st.plotly_chart(
+            axis_drag_chart.plotly_chart(
                 chart2.build(df, frame, side,
                              {"entry": entry, "stop": inval, "tp1": tp1, "tp2": tp2},
                              mode=mode, cfg=cfg, frames=frames, htf_df=htf,

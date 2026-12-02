@@ -657,7 +657,7 @@ def build(df, frame, direction, plan=None, mode="analysis", layers=None,
         _legend_row(fig, text, index)
 
     fig.update_layout(height=640 + 17 * len(legend_rows), template="plotly_dark", paper_bgcolor=BG,
-                      plot_bgcolor=BG, margin=dict(l=62, r=10, t=100, b=45 + 17 * len(legend_rows)),
+                      plot_bgcolor=BG, margin=dict(l=12, r=76, t=100, b=45 + 17 * len(legend_rows)),
                       showlegend=False, hovermode="x unified", dragmode="pan", barmode="overlay",
                       uirevision=f"layout-5|{symbol or 'unknown'}|{chart_tf or ''}|{htf_label}|{ltf_label}",
                       title=dict(text=f"chart {chart_tf or ''} · structure "
@@ -681,7 +681,7 @@ def build(df, frame, direction, plan=None, mode="analysis", layers=None,
         fig.update_layout(yaxis=dict(range=y_range, autorange=False,
                                      fixedrange=False))
     fig.update_xaxes(showgrid=False)
-    fig.update_yaxes(showgrid=True, gridcolor="#1b1f28", side="left",
+    fig.update_yaxes(showgrid=True, gridcolor="#1b1f28", side="right",
                      tickformat=",.6g", fixedrange=False, showspikes=True,
                      spikemode="across", spikethickness=1, spikedash="dot",
                      spikecolor=MUT)

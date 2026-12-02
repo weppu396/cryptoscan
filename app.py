@@ -1210,7 +1210,7 @@ if MODE == "Trade":
                         if m.get("strategy") == "BOS Retest":
                             bos_level = m.get("bos_level")
                             bos_pivot_time = m.get("bos_time")
-                            retest_time = m.get("confirmed_at", s.timestamp)
+                            retest_time = m.get("confirmed_at", s.ts)
                             if bos_level is not None and pd.notna(bos_level):
                                 bos_level = float(bos_level)
                                 start = bos_pivot_time if bos_pivot_time is not None else times[0]

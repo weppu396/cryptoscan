@@ -26,44 +26,13 @@ def add_independent_axis_controls(fig, x_range, y_range, history=None):
     Buttons calculate from the initial view, while direct axis dragging gives
     continuous interactive control. Plotly's modebar also provides box zoom.
     """
-    x0, x1 = x_range
-    y0, y1 = y_range
-    buttons = []
-    # Plotly relayout buttons use fixed ranges; expose progressive levels.
-    for axis, label in (("xaxis", "Time"), ("yaxis", "Price")):
-        for level, factor in enumerate((0.7, 0.49, 0.343, 0.2401), 1):
-            limits = (_scaled_dates(x0, x1, factor) if axis == "xaxis"
-                      else _scaled_numeric(y0, y1, factor))
-            buttons.append(dict(label=f"{label} +{level}", method="relayout",
-                                args=[{f"{axis}.range": limits,
-                                       f"{axis}.autorange": False}]))
-        for level, factor in enumerate((1.4, 1.96), 1):
-            limits = (_scaled_dates(x0, x1, factor) if axis == "xaxis"
-                      else _scaled_numeric(y0, y1, factor))
-            buttons.append(dict(label=f"{label} -{level}", method="relayout",
-                                args=[{f"{axis}.range": limits,
-                                       f"{axis}.autorange": False}]))
-    buttons.append(dict(label="Reset", method="relayout", args=[{
-        "xaxis.range": [pd.Timestamp(x0).isoformat(), pd.Timestamp(x1).isoformat()],
-        "xaxis.autorange": False,
-        "yaxis.range": [float(y0), float(y1)],
-        "yaxis.autorange": False,
-    }]))
-    if history:
-        history_x, history_y = history
-        buttons.append(dict(label="Fit history", method="relayout", args=[{
-            "xaxis.range": [pd.Timestamp(x).isoformat() for x in history_x],
-            "xaxis.autorange": False,
-            "yaxis.range": list(history_y),
-            "yaxis.autorange": False,
-        }]))
+    # Keep the chart uncluttered. Native Plotly axis dragging, scroll zoom,
+    # box zoom and panning remain available without custom zoom buttons.
     fig.update_layout(
         dragmode="pan",
         xaxis_fixedrange=False,
         yaxis_fixedrange=False,
-        updatemenus=[dict(type="buttons", direction="right", buttons=buttons,
-                          x=0, xanchor="left", y=1.12, yanchor="bottom",
-                          showactive=False, pad=dict(t=0, b=0))],
+        updatemenus=[],
     )
     return fig
 

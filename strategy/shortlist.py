@@ -131,7 +131,47 @@ def diagnose_pair(high, low, cfg, htf, ltf, now):
         _, points = quality(low, len(low) - 1, atr, direction)
         if points < 60:
             return "CANDLE_SCORE_BELOW_60"
-        return "PASSED_EARLY_CHECKS_NO_FINAL_SETUP"
+        # Diagnose the strategy gates without changing signal generation.
+        sign = 1 if direction == "long" else -1
+        entry = float(low["close"].iat[-1])
+        swings = find_swings(high, cfg.struct.ext_left, cfg.struct.ext_right)
+        swing_targets = sorted({s["price"] for s in swings
+                                if s["type"] == ("H" if sign == 1 else "L")
+                                and sign * (s["price"] - entry) > 0},
+                               reverse=sign < 0)
+        bos_options = []
+        if len(swing_targets) >= 2:
+            history = pd.Series(structure.state[Layer.EXTERNAL.value],
+                                index=high.index + h_step)
+            aligned = history.reindex(low.index + l_step, method="ffill").fillna("unclear").to_numpy()
+            bos_options = [s for s in scan_bos_retest(
+                "", low, aligned, ind, build_structure(low, cfg.structure),
+                [], [], cfg) if s.ts == ts and s.direction == direction]
+        channel = _channel(high, swings, direction, h_atr, ts + l_step)
+        channel_retest = False
+        channel_targets = False
+        if channel:
+            near, far, *_ = channel
+            wick = float(low["low"].iat[-1] if sign == 1 else low["high"].iat[-1])
+            previous_edge = float(low["high"].iat[-2] if sign == 1 else low["low"].iat[-2])
+            channel_retest = (abs(wick - near) <= 0.35 * h_atr
+                              and sign * (entry - near) > 0
+                              and sign * (entry - previous_edge) > 0)
+            if channel_retest:
+                mid = (near + far) / 2.0
+                targets = {p for p in [mid, far, *swing_targets]
+                           if 0 < sign * (p - entry) <= sign * (far - entry)}
+                channel_targets = len(targets) >= 2
+        if not bos_options and not channel_retest:
+            if len(swing_targets) < 2:
+                return "INSUFFICIENT_OPPOSING_SWING_TARGETS_AND_NO_CHANNEL_RETEST"
+            return "NO_BOS_OR_CHANNEL_RETEST_CONFIRMATION"
+        if not bos_options and not channel_targets:
+            return "CHANNEL_RETEST_WITHOUT_TWO_TARGETS"
+        # The final strategy can still reject an option on stop distance,
+        # assessment status or net reward. Report this as a combined gate.
+        return "STRATEGY_OPTION_FAILED_FINAL_RISK_OR_STATUS"
+
     except Exception as error:
         return "DIAGNOSTIC_ERROR_" + type(error).__name__
 

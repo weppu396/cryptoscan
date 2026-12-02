@@ -715,6 +715,15 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
     return selected, diag
 
 
+@st.cache_data(ttl=120, show_spinner=False)
+def cached_setup_chart_history(exchange, preferred, proxy, symbol, tf):
+    """Fetch genuine candles for an alternate chart timeframe, without rescanning."""
+    cfg = build_cfg(exchange, 40, 30e6, "5m", 2.0, 5.0, 1.0, 1000.0)
+    ex, _ = _resolve(cfg, preferred, proxy)
+    df, _ = _load(ex, symbol, tf, 3000, 60)
+    return df
+
+
 @st.cache_data(ttl=30, show_spinner=False)
 def cached_shortlist(exchange, top, min_vol, max_stop_atr,
                      risk_pct, equity, proxy, swing_only=False):
@@ -1170,14 +1179,31 @@ if MODE == "Trade":
                                  f"**50/50 exits** {m['net_weighted']:.2f}R estimated net")
                         for reason in s.reasons:
                             st.write(f"- {reason}")
-                        figure, _ = _detail_figure(candles, m["ltf"], bars=100, symbol=s.symbol)
-                        st.caption(f"History: {len(candles)} real candles loaded. Pan left or zoom out for earlier structure; exchange availability may limit older data.")
+                        chart_tf_choice = st.selectbox(
+                            "Chart timeframe (view only)",
+                            list(dict.fromkeys([m["ltf"], m["htf"], "30m", "1h", "4h"])),
+                            key=f"setup-chart-tf-{s.symbol}-{m['htf']}-{m['ltf']}")
+                        chart_candles = candles
+                        if chart_tf_choice != m["ltf"]:
+                            try:
+                                chart_candles = cached_setup_chart_history(
+                                    exch, exch, proxy.strip() or None,
+                                    s.symbol, chart_tf_choice)
+                            except Exception as err:
+                                chart_candles = None
+                                st.warning(f"Could not load {chart_tf_choice} candles: {err}")
+                        if chart_candles is None or len(chart_candles) < 60:
+                            st.warning(f"{chart_tf_choice} history unavailable; showing {m['ltf']} instead.")
+                            chart_candles = candles
+                            chart_tf_choice = m["ltf"]
+                        figure, _ = _detail_figure(chart_candles, chart_tf_choice, bars=100, symbol=s.symbol)
+                        st.caption(f"Viewing {chart_tf_choice}: {len(chart_candles)} real candles loaded. Strategy remains {m['htf']}/{m['ltf']}; changing chart timeframe does not recalculate the signal.")
                         # Compact TradingView-style position box, limited to the
                         # latest chart region rather than full-width price lines.
                         from datetime import timedelta
                         from plotly import graph_objects as go
-                        times = candles.index
-                        step = pd.Timedelta(minutes=chart_minutes(m["ltf"]))
+                        times = chart_candles.index
+                        step = pd.Timedelta(minutes=chart_minutes(chart_tf_choice))
                         x0 = times[-1] - step * 6
                         x1 = times[-1] + step * 12
                         profit_color = "rgba(22,199,132,0.19)"
@@ -1207,7 +1233,7 @@ if MODE == "Trade":
                         st.caption("Position box: green = target, red = risk, blue = entry. Display only; not an order.")
                         # Explain the exact BOS level stored by the signal engine.
                         # bos_time is the broken pivot's timestamp, not the breakout time.
-                        if m.get("strategy") == "BOS Retest":
+                        if m.get("strategy") == "BOS Retest" and chart_tf_choice == m["ltf"]:
                             bos_level = m.get("bos_level")
                             bos_pivot_time = m.get("bos_time")
                             retest_time = m.get("confirmed_at", s.ts)

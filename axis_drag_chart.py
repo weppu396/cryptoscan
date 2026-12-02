@@ -18,6 +18,10 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     config.setdefault("displaylogo", False)
     config.setdefault("scrollZoom", True)
     config.setdefault("displayModeBar", "hover")
+    # Selection tools have no trading function in this read-only chart.
+    removed = set(config.get("modeBarButtonsToRemove", []))
+    removed.update(("lasso2d", "select2d"))
+    config["modeBarButtonsToRemove"] = sorted(removed)
     html = """<!doctype html><html><head><meta charset="utf-8">
     <style>html,body{margin:0;background:#0f1116;overflow:hidden}
     #root{width:100%;height:100%;position:relative}

@@ -1043,7 +1043,8 @@ with T["Overview"]:
                     "chart, so zooming out reveals earlier candles. Drag to pan, "
                     "scroll to zoom, double-click to reset. Drag the time axis "
                     "to zoom X independently, or the price axis to zoom Y; "
-                    "Time/Price buttons provide separate axis controls.")
+                    "Single-drag either axis to scale it; drag inside candles to pan. "
+                    "No extra zoom buttons are needed.")
                 st.session_state["detail_ctx"] = {"ex": ex, "sym": used}
         except Exception as e:
             st.error(f"{type(e).__name__}: {e}")

@@ -763,43 +763,54 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
              < signal_window(setup.meta["htf"], setup.meta["ltf"])]
     swing_qualified = len({setup.symbol for setup in fresh if setup.meta["htf"] == "4h"})
     selected = shortlist(fresh)
-    # Fail closed on stop breaches visible since confirmation; do not wait for
-    # the signal timeframe's candle close. This is scan-time, not continuous.
+    # Track exact rejection reasons without treating missing data as an SL hit.
+    rejected = []
     safe = []
+    def reject(setup, reason, detail):
+        rejected.append((setup.symbol, setup.direction, setup.meta["htf"],
+                         setup.meta["ltf"], reason, str(detail)[:160]))
     for setup in selected:
         try:
             confirmed = pd.Timestamp(setup.meta["confirmed_at"])
             recent_1m, _ = _load(ex, setup.symbol, "1m", 300, 10)
             if recent_1m is None or recent_1m.empty:
+                reject(setup, "DATA_UNAVAILABLE", "No 1m history returned")
                 continue
             if recent_1m.index[0] > confirmed:
-                continue  # Missing history since the setup: unsafe.
+                reject(setup, "HISTORY_GAP", "1m history does not reach signal confirmation")
+                continue
             after = recent_1m.loc[recent_1m.index >= confirmed]
             if after.empty:
+                reject(setup, "HISTORY_GAP", "No post-confirmation candles")
                 continue
             hit = ((after["high"] >= setup.stop).any()
                    if setup.direction == "short"
                    else (after["low"] <= setup.stop).any())
             if hit:
+                reject(setup, "SL_HIT", "Post-confirmation 1m wick crossed stop")
                 continue
             ticker = ex.fetch_ticker(setup.symbol)
             last, stamp = ticker.get("last"), ticker.get("timestamp")
             if last is None or stamp is None:
+                reject(setup, "QUOTE_MISSING", "Ticker last or timestamp unavailable")
                 continue
             age_ms = int(scan_time.timestamp() * 1000) - int(stamp)
             if age_ms < 0 or age_ms > 15000:
+                reject(setup, "DATA_STALE", f"Ticker age {age_ms} ms")
                 continue
             last = float(last)
             if not math.isfinite(last) or last <= 0:
+                reject(setup, "QUOTE_INVALID", "Nonpositive or nonfinite last price")
                 continue
             if (last >= setup.stop if setup.direction == "short"
                     else last <= setup.stop):
+                reject(setup, "SL_HIT_LATEST", "Ticker last crossed stop")
                 continue
             setup.meta["quote_checked_at"] = scan_time
             setup.meta["quote_checked_price"] = last
             safe.append(setup)
-        except Exception:
-            continue  # Fail closed when the venue cannot be verified.
+        except Exception as error:
+            reject(setup, "VERIFICATION_ERROR", type(error).__name__)
     selected = safe
     # Retrieve deeper real history only for shortlisted setups, not every scanned coin.
     expanded = {}
@@ -817,7 +828,7 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
     return venue, len(symbols), complete, swing_checked, swing_qualified, scan_time, [
         (setup, expanded[(setup.symbol, setup.meta["htf"], setup.meta["ltf"])])
         for setup in selected
-    ]
+    ], rejected
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
@@ -1191,7 +1202,7 @@ if MODE == "Trade":
             if results_key in st.session_state:
                 from strategy.shortlist import signal_window
 
-                venue, coins, complete, swing_checked, swing_qualified, scan_time, rows = st.session_state[results_key]
+                venue, coins, complete, swing_checked, swing_qualified, scan_time, rows, rejected = st.session_state[results_key]
                 now = pd.Timestamp.now(tz="UTC")
                 rows = [(s, candles) for s, candles in rows
                         if now - s.meta["confirmed_at"] < signal_window(s.meta["htf"], s.meta["ltf"])]
@@ -1199,6 +1210,15 @@ if MODE == "Trade":
                            f"scan ended {scan_time:%H:%M:%S} UTC")
                 st.caption(f"4h / 30m: {swing_checked}/{coins} pairs loaded · "
                            f"{swing_qualified} coins qualified at scan time")
+                with st.expander(f"Validation audit · {len(rejected)} shortlisted setups rejected"):
+                    if rejected:
+                        st.dataframe(pd.DataFrame(rejected, columns=[
+                            "Symbol", "Side", "HTF", "LTF", "Reason", "Detail"
+                        ]), use_container_width=True, hide_index=True)
+                    else:
+                        st.caption("No shortlisted setup was rejected by the post-scan stop/quote checks. Earlier confirmation, expiry and ranking filters are not counted here.")
+                if not rows and not rejected:
+                    st.caption("No rejection in the final SL/quote gate. Setup confirmation, expiry, or ranking may have produced no shortlist.")
                 if not rows and swing_only:
                     st.info("No fresh 4h / 30m setup passed the confirmation and risk checks.")
                 elif not rows:

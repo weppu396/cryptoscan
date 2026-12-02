@@ -22,12 +22,17 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     removed = set(config.get("modeBarButtonsToRemove", []))
     removed.update(("lasso2d", "select2d"))
     config["modeBarButtonsToRemove"] = sorted(removed)
+    config["modeBarButtons"] = [[button for button in group if button not in ("lasso2d", "select2d")] for group in config.get("modeBarButtons", [])] if config.get("modeBarButtons") else config.get("modeBarButtons")
     html = """<!doctype html><html><head><meta charset="utf-8">
     <style>html,body{margin:0;background:#0f1116;overflow:hidden}
     #root{width:100%;height:100%;position:relative}
     #plot{width:100%;height:100%}
     .axis-hit{position:absolute;z-index:12;background:transparent;touch-action:none;cursor:ns-resize}
     #time-hit{cursor:ew-resize}
+    /* Hide Plotly selection buttons even if its modebar ignores config. */
+    .modebar-btn[data-title*="Lasso"],.modebar-btn[data-title*="lasso"],
+    .modebar-btn[data-title*="Box Select"],.modebar-btn[data-title*="Box select"],
+    .modebar-btn[data-title*="Select Data"]{display:none!important}
     #cross-h,#cross-v{position:absolute;z-index:9;pointer-events:none;display:none}
     #cross-h{height:0;border-top:1px dashed rgba(220,230,245,.65)}
     #cross-v{width:0;border-left:1px dashed rgba(220,230,245,.45)}

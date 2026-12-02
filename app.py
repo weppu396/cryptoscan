@@ -720,8 +720,12 @@ def cached_setup_chart_history(exchange, preferred, proxy, symbol, tf):
     """Fetch genuine candles for an alternate chart timeframe, without rescanning."""
     cfg = build_cfg(exchange, 40, 30e6, "5m", 2.0, 5.0, 1.0, 1000.0)
     ex, _ = _resolve(cfg, preferred, proxy)
-    df, _ = _load(ex, symbol, tf, 3000, 60)
-    return df
+    # Some venues reject a 3000-bar request even when shorter requests work.
+    for limit in (1000, 500, 300, 120, 60):
+        df, _ = _load(ex, symbol, tf, limit, 10)
+        if df is not None and len(df) >= 10:
+            return df
+    return None
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -1187,13 +1191,13 @@ if MODE == "Trade":
                         if chart_tf_choice != m["ltf"]:
                             try:
                                 chart_candles = cached_setup_chart_history(
-                                    exch, exch, proxy.strip() or None,
+                                    exch, venue, proxy.strip() or None,
                                     s.symbol, chart_tf_choice)
                             except Exception as err:
                                 chart_candles = None
                                 st.warning(f"Could not load {chart_tf_choice} candles: {err}")
-                        if chart_candles is None or len(chart_candles) < 60:
-                            st.warning(f"{chart_tf_choice} history unavailable; showing {m['ltf']} instead.")
+                        if chart_candles is None or len(chart_candles) < 10:
+                            st.warning(f"{chart_tf_choice} candles not available from the selected venue; showing {m['ltf']} instead.")
                             chart_candles = candles
                             chart_tf_choice = m["ltf"]
                         figure, _ = _detail_figure(chart_candles, chart_tf_choice, bars=100, symbol=s.symbol)

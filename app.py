@@ -750,8 +750,21 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
              < signal_window(setup.meta["htf"], setup.meta["ltf"])]
     swing_qualified = len({setup.symbol for setup in fresh if setup.meta["htf"] == "4h"})
     selected = shortlist(fresh)
+    # Retrieve deeper real history only for shortlisted setups, not every scanned coin.
+    expanded = {}
+    for setup in selected:
+        pair_key = (setup.symbol, setup.meta["htf"], setup.meta["ltf"])
+        if pair_key not in expanded:
+            recent = charts[pair_key]
+            try:
+                older, _ = _load(ex, setup.symbol, setup.meta["ltf"], 3000, 60)
+                if older is not None and len(older) > len(recent):
+                    recent = older
+            except Exception:
+                pass
+            expanded[pair_key] = recent
     return venue, len(symbols), complete, swing_checked, swing_qualified, scan_time, [
-        (setup, charts[(setup.symbol, setup.meta["htf"], setup.meta["ltf"])])
+        (setup, expanded[(setup.symbol, setup.meta["htf"], setup.meta["ltf"])])
         for setup in selected
     ]
 
@@ -1158,6 +1171,7 @@ if MODE == "Trade":
                         for reason in s.reasons:
                             st.write(f"- {reason}")
                         figure, _ = _detail_figure(candles, m["ltf"], bars=100, symbol=s.symbol)
+                        st.caption(f"History: {len(candles)} real candles loaded. Pan left or zoom out for earlier structure; exchange availability may limit older data.")
                         for level, color in ((s.entry, "#58a6ff"), (s.stop, "#ef6b73"),
                                              (s.tp1, "#45c895"), (s.tp2, "#45c895")):
                             figure.add_hline(y=level, line_color=color, opacity=0.65)

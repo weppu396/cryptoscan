@@ -135,52 +135,6 @@ def diagnose_candle_failure(high, low, cfg, htf, ltf, now):
         return "CANDLE_DIAGNOSTIC_ERROR_" + type(error).__name__
 
 
-
-def diagnose_pattern_near_miss(high, low, cfg, htf, ltf, now):
-    """Explain directional candles that fail the unchanged quality() rule."""
-    try:
-        h_step = pd.Timedelta(minutes=chart_minutes(htf))
-        l_step = pd.Timedelta(minutes=chart_minutes(ltf))
-        low = low.loc[low.index + l_step <= now]
-        high = high.loc[high.index + h_step <= low.index[-1] + l_step]
-        bias = run(high, "", htf, cfg).state_at(Layer.EXTERNAL, len(high) - 1)
-        if bias not in ("up", "down"):
-            return "CONTEXT_UNAVAILABLE"
-        direction = "long" if bias == "up" else "short"
-        atr = float(compute_all(low, cfg)["atr"].iat[-1])
-        _, score = quality(low, len(low) - 1, atr, direction)
-        if score >= 60:
-            return "PATTERN_PASSED"
-        o, h, l, close = (float(low[k].iat[-1]) for k in ("open", "high", "low", "close"))
-        po, pc = (float(low[k].iat[-2]) for k in ("open", "close"))
-        span = h - l
-        if not math.isfinite(atr) or atr <= 0 or span < 0.25 * atr or span <= 0:
-            return "NOT_A_DIRECTIONAL_NEAR_MISS"
-        if (close <= o if direction == "long" else close >= o):
-            return "NOT_A_DIRECTIONAL_NEAR_MISS"
-        body = abs(close - o)
-        ratio = body / span
-        wick = (min(o, close) - l) if direction == "long" else (h - max(o, close))
-        opposite_previous = pc < po if direction == "long" else pc > po
-        engulf = (close >= po and o <= pc) if direction == "long" else (close <= po and o >= pc)
-        if ratio >= 0.55 and opposite_previous and engulf:
-            return "ENGULFING_OTHER_CONDITION"
-        if ratio >= 0.55 and (not opposite_previous or not engulf):
-            return "ENGULFING_PREVIOUS_CANDLE_OR_COVERAGE"
-        if ratio >= 0.7:
-            edge = (h - close) / span if direction == "long" else (close - l) / span
-            if edge > 0.15:
-                return "MARUBOZU_CLOSE_NOT_NEAR_EXTREME"
-            return "STRONG_BODY_OTHER_PATTERN_CONDITION"
-        if wick >= 2 * body and ratio <= 0.35 and wick < 0.5 * atr:
-            return "REVERSAL_WICK_BELOW_0_5_ATR"
-        if ratio <= 0.25 and wick < 0.6 * span:
-            return "PIN_WICK_BELOW_60_PERCENT_RANGE"
-        return "NO_QUALIFYING_ENGULFING_PIN_OR_REVERSAL"
-    except Exception as error:
-        return "PATTERN_DIAGNOSTIC_ERROR_" + type(error).__name__
-
-
 def diagnose_pair(high, low, cfg, htf, ltf, now):
     """Read-only checkpoint diagnosis; does not change trading decisions."""
     try:

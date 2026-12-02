@@ -24,15 +24,20 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     #plot{width:100%;height:100%}
     .axis-hit{position:absolute;z-index:12;background:transparent;touch-action:none;cursor:ns-resize}
     #time-hit{cursor:ew-resize}
+    #cross-h,#cross-v{position:absolute;z-index:9;pointer-events:none;display:none}
+    #cross-h{height:0;border-top:1px dashed rgba(220,230,245,.65)}
+    #cross-v{width:0;border-left:1px dashed rgba(220,230,245,.45)}
+    #cross-price{position:absolute;z-index:13;pointer-events:none;display:none;background:#29384b;color:#fff;font:12px sans-serif;padding:4px 5px;border-radius:3px;white-space:nowrap;transform:translateY(-50%)}
     </style></head><body><div id="root"><div id="plot"></div>
     <div id="price-hit" class="axis-hit" aria-label="Drag to scale price"></div>
-    <div id="time-hit" class="axis-hit" aria-label="Drag to scale time"></div></div>
+    <div id="time-hit" class="axis-hit" aria-label="Drag to scale time"></div><div id="cross-h"></div><div id="cross-v"></div><div id="cross-price"></div></div>
     <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
     <script>
     const data=__DATA__, cfg=__CONFIG__;
     const plot=document.getElementById('plot'), price=document.getElementById('price-hit'),
           time=document.getElementById('time-hit');
     const root=document.getElementById('root');
+    const crossH=document.getElementById('cross-h'),crossV=document.getElementById('cross-v'),crossPrice=document.getElementById('cross-price');
     if(!window.Plotly){root.innerHTML='<p style="color:#ffb4b4">Chart library could not load. Check internet connection.</p>';}
     else {
       const initial=JSON.parse(JSON.stringify(data.layout));
@@ -50,6 +55,23 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
         time.style.left=plotLeft+'px';time.style.top=(plotTop+plotH)+'px';
         time.style.width=plotW+'px';
         time.style.height=Math.max(20,Math.min(36,root.clientHeight-(plotTop+plotH)))+'px';
+      }
+      function crosshair(){
+        const hide=()=>{for(const el of [crossH,crossV,crossPrice])el.style.display='none'};
+        plot.addEventListener('pointermove',e=>{
+          const full=plot._fullLayout;if(!full||!full.xaxis||!full.yaxis)return hide();
+          const bounds=plot.getBoundingClientRect(), px=e.clientX-bounds.left, py=e.clientY-bounds.top;
+          const x=full.xaxis,y=full.yaxis;
+          if(px<x._offset||px>x._offset+x._length||py<y._offset||py>y._offset+y._length)return hide();
+          const priceValue=y.p2l(py-y._offset);
+          if(!Number.isFinite(priceValue))return hide();
+          const decimals=priceValue>=100?2:priceValue>=1?4:6;
+          crossH.style.cssText=`display:block;left:${x._offset}px;top:${py}px;width:${x._length}px`;
+          crossV.style.cssText=`display:block;left:${px}px;top:${y._offset}px;height:${y._length}px`;
+          crossPrice.textContent=priceValue.toFixed(decimals);
+          crossPrice.style.cssText=`display:block;left:${x._offset+x._length+2}px;top:${py}px`;
+        });
+        plot.addEventListener('pointerleave',hide);
       }
       function attach(el,axis){
         let state=null;
@@ -80,7 +102,7 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
           el.addEventListener(ev,()=>{state=null});
       }
       Plotly.newPlot(plot,data.data,data.layout,cfg).then(()=>{
-        zones();attach(price,'yaxis');attach(time,'xaxis');
+        zones();attach(price,'yaxis');attach(time,'xaxis');crosshair();
         plot.on('plotly_relayout',zones);
         window.addEventListener('resize',()=>Plotly.Plots.resize(plot).then(zones));
       });

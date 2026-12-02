@@ -669,7 +669,7 @@ def build(df, frame, direction, plan=None, mode="analysis", layers=None,
                                  autorange=False, nticks=8,
                                  tickformat=_tick(chart_tf),
                                  rangeslider=dict(visible=False),
-                                 fixedrange=False, constrain="range",
+                                 fixedrange=False,
                                  showspikes=True, spikemode="across",
                                  spikethickness=1, spikedash="dot",
                                  spikecolor=MUT))
@@ -682,7 +682,7 @@ def build(df, frame, direction, plan=None, mode="analysis", layers=None,
                                      fixedrange=False))
     fig.update_xaxes(showgrid=False)
     fig.update_yaxes(showgrid=True, gridcolor="#1b1f28", side="right",
-                     anchor="free", position=PRICE_DOMAIN[1], automargin=True,
+                     anchor="x", automargin=True,
                      tickformat=",.6g", fixedrange=False, showspikes=True,
                      spikemode="across", spikethickness=1, spikedash="dot",
                      spikecolor=MUT)

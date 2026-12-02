@@ -1237,10 +1237,14 @@ if MODE == "Trade":
                         st.caption("Position box: green = target, red = risk, blue = entry. Display only; not an order.")
                         # Explain the exact BOS level stored by the signal engine.
                         # bos_time is the broken pivot's timestamp, not the breakout time.
+                        if m.get("strategy") == "BOS Retest":
+                            htf_bias = str(m.get("htf", "unknown"))
+                            st.caption(f"Signal HTF bias at retest: {htf_bias.upper()}. Chart timeframe selection does not change the original signal.")
                         if m.get("strategy") == "BOS Retest" and chart_tf_choice == m["ltf"]:
                             bos_level = m.get("bos_level")
                             bos_pivot_time = m.get("bos_time")
-                            retest_time = m.get("confirmed_at", s.ts)
+                            retest_time = m.get("retest_time", s.ts)
+                            breakout_time = m.get("breakout_time")
                             if bos_level is not None and pd.notna(bos_level):
                                 bos_level = float(bos_level)
                                 start = bos_pivot_time if bos_pivot_time is not None else times[0]
@@ -1256,6 +1260,12 @@ if MODE == "Trade":
                                                       xanchor="left",
                                                       font=dict(size=10, color="#35a7ff"),
                                                       bgcolor="rgba(15,17,22,0.85)")
+                                if breakout_time is not None:
+                                    figure.add_annotation(x=breakout_time, y=bos_level,
+                                                          text="BOS breakout", showarrow=True,
+                                                          arrowhead=2, ax=0, ay=-35,
+                                                          font=dict(size=10, color="#35a7ff"),
+                                                          bgcolor="rgba(15,17,22,0.85)")
                                 if retest_time is not None:
                                     figure.add_annotation(x=retest_time, y=bos_level,
                                                           text="Retest / confirmation",
@@ -1263,7 +1273,7 @@ if MODE == "Trade":
                                                           ax=0, ay=35,
                                                           font=dict(size=10, color="#e9edf5"),
                                                           bgcolor="rgba(15,17,22,0.85)")
-                                st.caption("BOS: blue line = broken LTF swing level, from original pivot toward retest. Marker = signal confirmation candle. HTF direction is a filter; HTF BOS is not claimed without verified HTF pivot data.")
+                                st.caption("BOS: blue line = broken LTF swing level, from original pivot toward retest. Breakout marker = actual LTF BOS candle; retest marker = actual signal candle. HTF direction is a filter; HTF BOS is not claimed without verified HTF pivot data.")
                             else:
                                 st.caption("BOS structure level unavailable in this signal; no inferred line drawn.")
 

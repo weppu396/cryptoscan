@@ -51,11 +51,14 @@ def _price(ex, sym):
     return None
 
 
-def _figure(view, side, chart_type="ticks"):
+def _figure(view, side, chart_type="ticks", exchange_bars=None):
     if chart_type == "candles":
         # Real observed ticker prices only; no synthetic intra-second movement.
         frame = pd.DataFrame(view, columns=["time", "price"]).set_index("time")
         bars = frame["price"].resample("1s").ohlc().dropna()
+        if exchange_bars is not None and not exchange_bars.empty:
+            # Prefer exchange-provided 1s OHLC. Never manufacture a candle body.
+            bars = exchange_bars.combine_first(bars).sort_index().tail(WINDOW)
         if bars.empty:
             return None
         xs = list(bars.index)
@@ -107,6 +110,23 @@ def _figure(view, side, chart_type="ticks"):
     return fig
 
 
+def _exchange_candles(ex, sym):
+    """Use actual 1-second OHLC when the venue supports it; otherwise return None."""
+    try:
+        if not ex.has.get("fetchOHLCV"):
+            return None
+        if "1s" not in (getattr(ex, "timeframes", None) or {}):
+            return None
+        rows = ex.fetch_ohlcv(sym, timeframe="1s", limit=WINDOW + 10)
+        if not rows:
+            return None
+        frame = pd.DataFrame(rows, columns=["ms", "open", "high", "low", "close", "volume"])
+        frame.index = pd.to_datetime(frame["ms"], unit="ms", utc=True)
+        return frame[["open", "high", "low", "close"]].astype(float).sort_index()
+    except Exception:
+        return None
+
+
 def _body(ex, sym, side, flag, chart_type="ticks"):
     _seed(ex, sym, flag)
     px = _price(ex, sym)
@@ -122,7 +142,8 @@ def _body(ex, sym, side, flag, chart_type="ticks"):
     view = [p for p in tape if p[0] >= cutoff] or tape[-2:]
     first = view[0][1]
     chg = (view[-1][1] / first - 1) * 100 if first else 0.0
-    fig = _figure(view, side, chart_type)
+    exchange_bars = _exchange_candles(ex, sym) if chart_type == "candles" else None
+    fig = _figure(view, side, chart_type, exchange_bars)
     if chart_type == "candles":
         import axis_drag_chart
         axis_drag_chart.plotly_chart(fig, use_container_width=True,
@@ -130,7 +151,8 @@ def _body(ex, sym, side, flag, chart_type="ticks"):
     else:
         st.plotly_chart(fig, use_container_width=True,
                         config={"scrollZoom": True, "displaylogo": False})
-    st.caption(f"live {'1s candles' if chart_type == 'candles' else '1s tape'} · {view[-1][1]:,.6g} · {chg:+.3f}% over {WINDOW}s · "
+    source = "exchange OHLC" if exchange_bars is not None else "sampled ticker (flat 1s bars possible)"
+    st.caption(f"{source} · live {'1s candles' if chart_type == 'candles' else '1s tape'} · {view[-1][1]:,.6g} · {chg:+.3f}% over {WINDOW}s · "
                f"{len(view)} ticks · {now:%H:%M:%S} UTC · polled once a second, "
                f"not a websocket. Display only.")
 

@@ -102,6 +102,39 @@ def scan_pair(symbol, high, low, cfg, htf, ltf, now):
     return accepted
 
 
+
+def diagnose_candle_failure(high, low, cfg, htf, ltf, now):
+    """Read-only breakdown of why the latest LTF candle scored below 60."""
+    try:
+        h_step = pd.Timedelta(minutes=chart_minutes(htf))
+        l_step = pd.Timedelta(minutes=chart_minutes(ltf))
+        low = low.loc[low.index + l_step <= now]
+        ts = low.index[-1]
+        high = high.loc[high.index + h_step <= ts + l_step]
+        bias = run(high, "", htf, cfg).state_at(Layer.EXTERNAL, len(high) - 1)
+        if bias not in ("up", "down"):
+            return "CANDLE_CONTEXT_UNAVAILABLE"
+        direction = "long" if bias == "up" else "short"
+        atr = float(compute_all(low, cfg)["atr"].iat[-1])
+        if not math.isfinite(atr) or atr <= 0:
+            return "CANDLE_ATR_INVALID"
+        candle, score = quality(low, len(low) - 1, atr, direction)
+        if score >= 60:
+            return "CANDLE_NOW_PASSES"
+        o, h, l, close = (float(low[k].iat[-1]) for k in ("open", "high", "low", "close"))
+        span = h - l
+        if span < 0.25 * atr:
+            return "CANDLE_RANGE_BELOW_0_25_ATR"
+        if (close <= o if direction == "long" else close >= o):
+            return "CANDLE_OPPOSITE_OR_FLAT_BODY"
+        body_ratio = abs(close - o) / span if span > 0 else 0
+        if body_ratio < 0.7:
+            return "CANDLE_DIRECTION_OK_BUT_PATTERN_NOT_CONFIRMED"
+        return "CANDLE_STRONG_BODY_BUT_PATTERN_NOT_CONFIRMED"
+    except Exception as error:
+        return "CANDLE_DIAGNOSTIC_ERROR_" + type(error).__name__
+
+
 def diagnose_pair(high, low, cfg, htf, ltf, now):
     """Read-only checkpoint diagnosis; does not change trading decisions."""
     try:

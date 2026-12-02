@@ -51,7 +51,33 @@ def _price(ex, sym):
     return None
 
 
-def _figure(view, side):
+def _figure(view, side, chart_type="ticks"):
+    if chart_type == "candles":
+        # Real observed ticker prices only; no synthetic intra-second movement.
+        frame = pd.DataFrame(view, columns=["time", "price"]).set_index("time")
+        bars = frame["price"].resample("1s").ohlc().dropna()
+        if bars.empty:
+            return None
+        xs = list(bars.index)
+        lo, hi = float(bars["low"].min()), float(bars["high"].max())
+        pad = (hi - lo) * 0.15 or max(abs(hi), 1.0) * 0.0005
+        fig = go.Figure(go.Candlestick(
+            x=xs, open=bars["open"], high=bars["high"],
+            low=bars["low"], close=bars["close"],
+            increasing_line_color=UP, decreasing_line_color=DN,
+            increasing_fillcolor=UP, decreasing_fillcolor=DN))
+        fig.update_layout(
+            height=300, template="plotly_dark", paper_bgcolor=BG,
+            plot_bgcolor=BG, showlegend=False, dragmode="pan",
+            margin=dict(l=12, r=72, t=8, b=38), uirevision="live-candles",
+            xaxis=dict(type="date", showgrid=False, tickformat="%H:%M:%S",
+                       nticks=6, rangeslider=dict(visible=False),
+                       range=[xs[0], xs[-1] + pd.Timedelta(seconds=4)],
+                       autorange=False, fixedrange=False),
+            yaxis=dict(range=[lo - pad, hi + pad], autorange=False,
+                       side="right", gridcolor="#1b1f28",
+                       tickformat=",.6g", fixedrange=False))
+        return fig
     xs = [p[0] for p in view]
     ys = [p[1] for p in view]
     col = UP if side == "long" else DN
@@ -81,7 +107,7 @@ def _figure(view, side):
     return fig
 
 
-def _body(ex, sym, side, flag):
+def _body(ex, sym, side, flag, chart_type="ticks"):
     _seed(ex, sym, flag)
     px = _price(ex, sym)
     now = pd.Timestamp.now(tz="UTC")
@@ -96,15 +122,21 @@ def _body(ex, sym, side, flag):
     view = [p for p in tape if p[0] >= cutoff] or tape[-2:]
     first = view[0][1]
     chg = (view[-1][1] / first - 1) * 100 if first else 0.0
-    st.plotly_chart(_figure(view, side), use_container_width=True,
-                    config={"scrollZoom": True, "displaylogo": False})
-    st.caption(f"live 1s tape · {view[-1][1]:,.6g} · {chg:+.3f}% over {WINDOW}s · "
+    fig = _figure(view, side, chart_type)
+    if chart_type == "candles":
+        import axis_drag_chart
+        axis_drag_chart.plotly_chart(fig, use_container_width=True,
+                                    config={"scrollZoom": True, "displaylogo": False})
+    else:
+        st.plotly_chart(fig, use_container_width=True,
+                        config={"scrollZoom": True, "displaylogo": False})
+    st.caption(f"live {'1s candles' if chart_type == 'candles' else '1s tape'} · {view[-1][1]:,.6g} · {chg:+.3f}% over {WINDOW}s · "
                f"{len(view)} ticks · {now:%H:%M:%S} UTC · polled once a second, "
                f"not a websocket. Display only.")
 
 
-def render(ex, sym, side="long", flag="live_seeded"):
+def render(ex, sym, side="long", flag="live_seeded", chart_type="ticks"):
     if hasattr(st, "fragment"):
-        st.fragment(run_every="1s")(_body)(ex, sym, side, flag)
+        st.fragment(run_every="1s")(_body)(ex, sym, side, flag, chart_type)
     else:
-        _body(ex, sym, side, flag)
+        _body(ex, sym, side, flag, chart_type)

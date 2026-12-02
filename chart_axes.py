@@ -29,15 +29,20 @@ def add_independent_axis_controls(fig, x_range, y_range, history=None):
     x0, x1 = x_range
     y0, y1 = y_range
     buttons = []
-    for name, axis, factor in (
-        ("Time +", "xaxis", 0.5), ("Time −", "xaxis", 2.0),
-        ("Price +", "yaxis", 0.5), ("Price −", "yaxis", 2.0),
-    ):
-        limits = (_scaled_dates(x0, x1, factor) if axis == "xaxis"
-                  else _scaled_numeric(y0, y1, factor))
-        buttons.append(dict(label=name, method="relayout",
-                            args=[{f"{axis}.range": limits,
-                                   f"{axis}.autorange": False}]))
+    # Plotly relayout buttons use fixed ranges; expose progressive levels.
+    for axis, label in (("xaxis", "Time"), ("yaxis", "Price")):
+        for level, factor in enumerate((0.7, 0.49, 0.343, 0.2401), 1):
+            limits = (_scaled_dates(x0, x1, factor) if axis == "xaxis"
+                      else _scaled_numeric(y0, y1, factor))
+            buttons.append(dict(label=f"{label} +{level}", method="relayout",
+                                args=[{f"{axis}.range": limits,
+                                       f"{axis}.autorange": False}]))
+        for level, factor in enumerate((1.4, 1.96), 1):
+            limits = (_scaled_dates(x0, x1, factor) if axis == "xaxis"
+                      else _scaled_numeric(y0, y1, factor))
+            buttons.append(dict(label=f"{label} -{level}", method="relayout",
+                                args=[{f"{axis}.range": limits,
+                                       f"{axis}.autorange": False}]))
     buttons.append(dict(label="Reset", method="relayout", args=[{
         "xaxis.range": [pd.Timestamp(x0).isoformat(), pd.Timestamp(x1).isoformat()],
         "xaxis.autorange": False,

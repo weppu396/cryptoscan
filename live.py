@@ -127,6 +127,38 @@ def _exchange_candles(ex, sym):
         return None
 
 
+def _trade_candles(ex, sym):
+    """Build real one-second OHLC from individual exchange trades, when available."""
+    if not (getattr(ex, "has", {}) or {}).get("fetchTrades"):
+        return None
+    try:
+        rows = ex.fetch_trades(sym, limit=500) or []
+        observations = []
+        for trade in rows:
+            ms, price = trade.get("timestamp"), trade.get("price")
+            if ms is None or price is None:
+                continue
+            observations.append((int(ms), float(price)))
+        if not observations:
+            return None
+        # Merge overlapping REST snapshots by timestamp/price; keep a rolling window.
+        key = f"trade_observations::{getattr(ex, 'id', 'exchange')}::{sym}"
+        cache = st.session_state.setdefault(key, {})
+        for ms, price in observations:
+            cache[(ms, price)] = price
+        newest = max(ms for ms, _ in cache)
+        cutoff = newest - (WINDOW + 10) * 1000
+        for k in list(cache):
+            if k[0] < cutoff:
+                del cache[k]
+        frame = pd.DataFrame([(ms, price) for (ms, price) in cache],
+                             columns=["ms", "price"])
+        frame.index = pd.to_datetime(frame["ms"], unit="ms", utc=True)
+        return frame["price"].resample("1s").ohlc().dropna()
+    except Exception:
+        return None
+
+
 def _body(ex, sym, side, flag, chart_type="ticks"):
     _seed(ex, sym, flag)
     px = _price(ex, sym)
@@ -143,6 +175,11 @@ def _body(ex, sym, side, flag, chart_type="ticks"):
     first = view[0][1]
     chg = (view[-1][1] / first - 1) * 100 if first else 0.0
     exchange_bars = _exchange_candles(ex, sym) if chart_type == "candles" else None
+    trade_bars = None
+    if chart_type == "candles" and (exchange_bars is None or exchange_bars.empty):
+        trade_bars = _trade_candles(ex, sym)
+        if trade_bars is not None and not trade_bars.empty:
+            exchange_bars = trade_bars
     fig = _figure(view, side, chart_type, exchange_bars)
     if chart_type == "candles":
         import axis_drag_chart
@@ -151,9 +188,11 @@ def _body(ex, sym, side, flag, chart_type="ticks"):
     else:
         st.plotly_chart(fig, use_container_width=True,
                         config={"scrollZoom": True, "displaylogo": False})
-    source = "exchange OHLC" if exchange_bars is not None else "sampled ticker (flat 1s bars possible)"
+    source = ("exchange OHLC" if exchange_bars is not None and trade_bars is None
+              else "exchange trades OHLC" if trade_bars is not None
+              else "sampled ticker (flat 1s bars possible)")
     st.caption(f"{source} · live {'1s candles' if chart_type == 'candles' else '1s tape'} · {view[-1][1]:,.6g} · {chg:+.3f}% over {WINDOW}s · "
-               f"{len(view)} ticks · {now:%H:%M:%S} UTC · polled once a second, "
+               f"{len(view)} ticker samples · {now:%H:%M:%S} UTC · REST polled, "
                f"not a websocket. Display only.")
 
 

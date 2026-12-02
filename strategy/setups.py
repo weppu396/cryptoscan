@@ -130,7 +130,8 @@ def scan_bos_retest(sym, ltf, htf_b, ind, st, zones_up, zones_dn, cfg, *, zones_
                      f"retest held with {cname or 'rejection'} ({cq})",
                      f"stop beyond swing + {cfg.risk.stop_buffer_atr} ATR"],
                     {"candle": cname, "candle_q": cq, "htf": str(bias),
-                     "bos_level": lvl, "bos_time": ltf.index[pend["pivot"]] if pend["pivot"] >= 0 else None}))
+                     "bos_level": lvl, "bos_time": ltf.index[pend["pivot"]] if pend["pivot"] >= 0 else None,
+                     "breakout_time": ltf.index[pend["created"]], "retest_time": ltf.index[t]}))
                 pend["used"] = True
             else:
                 touched = h[t] >= lvl - tol and l[t] <= lvl + tol
@@ -159,7 +160,8 @@ def scan_bos_retest(sym, ltf, htf_b, ind, st, zones_up, zones_dn, cfg, *, zones_
                      f"retest rejected with {cname or 'rejection'} ({cq})",
                      f"stop beyond swing + {cfg.risk.stop_buffer_atr} ATR"],
                     {"candle": cname, "candle_q": cq, "htf": str(bias),
-                     "bos_level": lvl, "bos_time": ltf.index[pend["pivot"]] if pend["pivot"] >= 0 else None}))
+                     "bos_level": lvl, "bos_time": ltf.index[pend["pivot"]] if pend["pivot"] >= 0 else None,
+                     "breakout_time": ltf.index[pend["created"]], "retest_time": ltf.index[t]}))
                 pend["used"] = True
 
     return setups

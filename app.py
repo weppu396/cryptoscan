@@ -296,7 +296,7 @@ def _detail_figure(df, tf: str, bars: int = 120, symbol: str = "") -> tuple:
         decreasing_fillcolor="#ea3943", whiskerwidth=0.6))
     fig.update_layout(height=460, template="plotly_dark",
                       paper_bgcolor="#0f1116", plot_bgcolor="#0f1116",
-                      margin=dict(l=58, r=10, t=85, b=22), showlegend=False,
+                      margin=dict(l=12, r=72, t=85, b=38), showlegend=False,
                       dragmode="pan", uirevision=f"detail|{symbol}|{tf}",
                       title=dict(text=f"{tf} · {len(view)} shown of "
                                       f"{len(hist)} loaded · "
@@ -309,7 +309,7 @@ def _detail_figure(df, tf: str, bars: int = 120, symbol: str = "") -> tuple:
                                  autorange=False, rangebreaks=breaks,
                                  fixedrange=False, constrain="range"),
                       yaxis=dict(range=[lo - pad, hi + pad], autorange=False,
-                                 side="left", gridcolor="#1b1f28",
+                                 side="right", gridcolor="#1b1f28",
                                  tickformat=",.6g", fixedrange=False))
     from chart_axes import add_independent_axis_controls
     add_independent_axis_controls(fig, [view.index[0], view.index[-1]],

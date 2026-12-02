@@ -69,6 +69,23 @@ def _figure(view, side, chart_type="ticks", exchange_bars=None):
             low=bars["low"], close=bars["close"],
             increasing_line_color=UP, decreasing_line_color=DN,
             increasing_fillcolor=UP, decreasing_fillcolor=DN))
+        # Visual-only marker for flat OHLC bars; prices remain unchanged.
+        flat = bars[(bars["open"] == bars["close"]) &
+                    (bars["high"] == bars["low"]) &
+                    (bars["open"] == bars["high"])]
+        if not flat.empty:
+            prev_close = bars["close"].shift(1)
+            flat_colors = [
+                UP if pd.isna(prev_close.loc[t]) or row["close"] >= prev_close.loc[t] else DN
+                for t, row in flat.iterrows()
+            ]
+            fig.add_trace(go.Scatter(
+                x=list(flat.index), y=list(flat["close"]),
+                mode="markers",
+                marker=dict(symbol="line-ew", size=10, color=flat_colors,
+                            line=dict(width=3, color=flat_colors)),
+                showlegend=False, hoverinfo="skip",
+            ))
         fig.update_layout(
             height=300, template="plotly_dark", paper_bgcolor=BG,
             plot_bgcolor=BG, showlegend=False, dragmode="pan",

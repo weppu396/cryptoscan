@@ -14,7 +14,7 @@ def candles(closes=None):
 def setup(df, direction='long', idx=-2, **kwargs):
     d = dict(ts=df.index[idx], direction=direction, entry=100, stop=98, tp1=103,
              tp2=106, atr=2, meta={'status': 'ACTIONABLE', 'rating': {'grade': 'A', 'confidence': 80}},
-             symbol='ETH/USDT', weighted_rr=2.4)
+             symbol='ETH/USDT', rr=3.0, weighted_rr=2.4)
     d.update(kwargs)
     return SimpleNamespace(**d)
 

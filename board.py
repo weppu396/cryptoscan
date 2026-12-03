@@ -4,6 +4,7 @@ from dataclasses import replace
 import streamlit as st
 import axis_drag_chart
 import pandas as pd
+import math
 
 import chart
 import paper
@@ -118,36 +119,50 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                 plan = {"entry": s.entry, "sl": s.stop, "tp1": s.tp1,
                         "tp2": s.tp2, "bos_level": s.meta.get("bos_level"),
                         "bos_time": s.meta.get("bos_time")}
-                @st.fragment(run_every=5 if st.session_state.get("live_market") == s.symbol else None)
+                @st.fragment(run_every="5s")
                 def live_chart():
                     # Preserve the full initial history; merge recent exchange candles.
                     history_key = f"{card_key}:history:{ctf}"
                     history = st.session_state.get(history_key, df)
                     fresh = False
-                    if st.session_state.get("live_market") == s.symbol:
-                        try:
-                            bars = ex.fetch_ohlcv(s.symbol, timeframe=data_tf(ctf), limit=100)
-                            patch = pd.DataFrame(bars, columns=["ts", "open", "high", "low", "close", "volume"])
-                            patch.index = pd.to_datetime(patch.pop("ts"), unit="ms", utc=True)
-                            if history.index.tz is None:
-                                patch.index = patch.index.tz_localize(None)
-                            else:
-                                patch.index = patch.index.tz_convert(history.index.tz)
-                            stamp = pd.Timestamp(patch.index[-1])
-                            stamp = stamp.tz_localize("UTC") if stamp.tzinfo is None else stamp.tz_convert("UTC")
-                            age = (pd.Timestamp.now(tz="UTC") - stamp).total_seconds()
-                            if not 0 <= age < chart_minutes(data_tf(ctf))*60 + 15:
-                                raise ValueError("Stale candles")
-                            history = pd.concat([history, patch]).sort_index()
-                            history = history[~history.index.duplicated(keep="last")].tail(3000)
-                            st.session_state[history_key] = history
-                            fresh = True
-                        except Exception:
-                            st.caption("Live candle feed unavailable; displaying last snapshot.")
+                    try:
+                        bars = ex.fetch_ohlcv(s.symbol, timeframe=data_tf(ctf), limit=10)
+                        patch = pd.DataFrame(bars, columns=["ts", "open", "high", "low", "close", "volume"])
+                        patch.index = pd.to_datetime(patch.pop("ts"), unit="ms", utc=True)
+                        if history.index.tz is None:
+                            patch.index = patch.index.tz_localize(None)
+                        else:
+                            patch.index = patch.index.tz_convert(history.index.tz)
+                        stamp = pd.Timestamp(patch.index[-1])
+                        stamp = stamp.tz_localize("UTC") if stamp.tzinfo is None else stamp.tz_convert("UTC")
+                        age = (pd.Timestamp.now(tz="UTC") - stamp).total_seconds()
+                        if not 0 <= age < chart_minutes(data_tf(ctf))*60 + 15:
+                            raise ValueError("Stale candles")
+                        history = pd.concat([history, patch]).sort_index()
+                        history = history[~history.index.duplicated(keep="last")].tail(3000)
+                        st.session_state[history_key] = history
+                        fresh = True
+                    except Exception:
+                        st.caption("Live candle feed unavailable; displaying last snapshot.")
                     fig = chart.build(history, cfg, s.direction, plan,
                                       chart_tf=ctf, analysis_df=cdf, htf_df=htf_df,
                                       ltf_df=ltf_df, pair=pair, symbol=s.symbol)
                     price = float(history["close"].iloc[-1])
+                    try:
+                        ticker = ex.fetch_ticker(s.symbol)
+                        quote = float(ticker["last"])
+                        stamp = ticker.get("timestamp")
+                        now = pd.Timestamp.now(tz="UTC")
+                        if not math.isfinite(quote) or quote <= 0:
+                            raise ValueError("Invalid ticker")
+                        if stamp is not None and abs(now.timestamp()*1000 - stamp) > 30000:
+                            raise ValueError("Stale ticker")
+                        price = quote
+                        fresh = True
+                        st.caption(f"LIVE · {now:%H:%M:%S} UTC · 5s polling")
+                    except Exception:
+                        fresh = False
+                        st.caption("STALE · ticker unavailable; showing candle close.")
                     fig.add_hline(y=price, line_color="#22b8cf", line_dash="dot",
                                   annotation_text=f"{'Live' if fresh else 'Last'} {price:.6g}", annotation_position="top right")
                     alert = st.session_state.get("live_price_alerts", {}).get((venue, s.symbol))
@@ -155,7 +170,7 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                         fig.add_hline(y=alert["level"], line_color="orange", annotation_text="Alert")
                     fig.update_layout(uirevision=f"{card_key}:{ctf}")
                     axis_drag_chart.plotly_chart(fig, use_container_width=True,
-                                               key=f"{card_key}:chart",
+                                               key=f"{card_key}:chart:{ctf}",
                                                config={"scrollZoom": True, "displaylogo": False})
                 live_chart()
                 with st.expander("How to read this chart"):

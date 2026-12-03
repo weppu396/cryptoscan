@@ -88,7 +88,15 @@ def rank_key(s):
             confidence = 0.0
     except (TypeError, ValueError, OverflowError):
         confidence = 0.0
-    return (-float(s.rr), -float(weighted), -GRADES.get(str(grade).strip(), 0),
+    # Some imported/legacy candidates lack an explicit R field. Derive it
+    # from levels rather than crashing the entire scan.
+    try:
+        rr = float(getattr(s, 'rr', abs(s.tp2 - s.entry) / risk if risk > 0 else 0))
+        if not math.isfinite(rr):
+            rr = 0.0
+    except (TypeError, ValueError, OverflowError, ZeroDivisionError):
+        rr = 0.0
+    return (-rr, -float(weighted), -GRADES.get(str(grade).strip(), 0),
             -confidence, -potential, s.symbol)
 
 

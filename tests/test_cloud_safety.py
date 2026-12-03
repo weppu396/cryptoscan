@@ -9,7 +9,9 @@ from core import alerts2
 class Exchange:
     id = 'test'
     def __init__(self):
-        from data import CRYPTO_BASES\n        bases = sorted(CRYPTO_BASES)[:100]\n        self.markets = {f'{base}/USDT': {'active': True, 'quote': 'USDT', 'base': base, 'spot': True} for base in bases}
+        from data import CRYPTO_BASES
+        bases = sorted(CRYPTO_BASES)[:100]
+        self.markets = {f'{base}/USDT': {'active': True, 'quote': 'USDT', 'base': base, 'spot': True} for base in bases}
     def load_markets(self): pass
     def fetch_tickers(self):
         return {s: {'quoteVolume': (i+1)*1_000_000} for i,s in enumerate(self.markets)}

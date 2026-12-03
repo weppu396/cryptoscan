@@ -33,10 +33,11 @@ def score_setup(s, ind_row, zone, cfg) -> float:
 
 def size_position(entry, stop, equity, cfg) -> dict:
     stop_dist = abs(entry - stop)
-    if stop_dist <= 0:
+    if not all(np.isfinite(v) for v in (entry, stop, equity)) or min(entry, stop, equity, stop_dist) <= 0:
         return {}
     risk_cash = equity * cfg.risk.risk_per_trade_pct / 100.0
-    qty = risk_cash / stop_dist
+    cost_rate = (cfg.costs.fee_bps + cfg.costs.slip_bps) / 10_000.0
+    qty = risk_cash / (stop_dist + (entry + stop) * cost_rate)
     return {
         "qty": qty,
         "notional": qty * entry,

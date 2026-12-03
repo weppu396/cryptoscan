@@ -30,6 +30,8 @@ def assess(s, candles, *, max_age_bars=2, now=None, timeframe_seconds=None,
         entry, stop, tp1, tp2, atr = map(float, (s.entry, s.stop, s.tp1, s.tp2, s.atr))
         if not all(map(math.isfinite, (entry, stop, tp1, tp2, atr))) or atr <= 0 or entry <= 0:
             return 'INVALID', 'Nonfinite or invalid trade levels'
+        if s.direction not in ('long', 'short'):
+            return 'INVALID', 'Unknown trade direction'
         is_long = s.direction == 'long'
         if not (stop < entry < tp1 <= tp2 if is_long else tp2 <= tp1 < entry < stop):
             return 'INVALID', 'Trade levels on wrong side'

@@ -197,6 +197,23 @@ def resolve_symbol(ex, wanted: str) -> str:
     raise KeyError(f"'{wanted}' not listed on {ex.id}")
 
 
+# Conservative crypto universe: unknown assets require explicit review.
+CRYPTO_BASES = frozenset("""
+BTC ETH SOL XRP BNB DOGE ADA AVAX LINK DOT LTC ATOM NEAR APT ARB OP SUI INJ
+UNI ICP BCH ETC XLM HBAR TRX TON FIL AAVE CRV MKR SKY LDO RUNE FET RENDER
+RNDR WIF PEPE SHIB BONK FLOKI SEI TIA JUP PYTH WLD ENA ONDO TAO STX IMX
+GRT ALGO VET EOS NEO ZEC DASH XMR KAS POL MATIC SAND MANA AXS DYDX SNX
+COMP ZRO STRK ZK JTO PENDLE ETHFI EIGEN BERA HYPE MOVE TRUMP S Sonic
+APT FTM BTT CHZ GALA THETA EGLD KAVA MINA ROSE IOTA ZIL BAT ENS LPT
+CAKE SUSHI 1INCH LRC QTUM CELO CFX WOO GMX BLUR AR ACH ANKR NOT
+1000PEPE 1000SHIB 1000BONK 1000FLOKI 1000SATS SATS ORDI BOME MEME
+""".upper().split())
+
+
+def is_crypto_market(m):
+    return str(m.get("base") or "").upper() in CRYPTO_BASES
+
+
 def build_universe(ex, cfg) -> tuple:
     """
     Returns (symbols, note). Progressively relaxes the volume filter and
@@ -224,7 +241,7 @@ def build_universe(ex, cfg) -> tuple:
 
     cands = []
     for sym, m in ex.markets.items():
-        if not m.get("active") or m.get("quote") != cfg.scan.quote:
+        if not is_crypto_market(m) or not m.get("active") or m.get("quote") != cfg.scan.quote:
             continue
         if m.get("base") in cfg.scan.exclude_suffixes:
             continue
@@ -250,7 +267,7 @@ def build_universe(ex, cfg) -> tuple:
 def list_symbols(ex, quote="USDT", limit=800):
     ex.load_markets()
     syms = sorted(s for s, m in ex.markets.items()
-                  if m.get("active") and m.get("quote") == quote
+                  if is_crypto_market(m) and m.get("active") and m.get("quote") == quote
                   and (m.get("swap") or m.get("spot")))
     return syms[:limit]
 

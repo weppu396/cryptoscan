@@ -32,5 +32,5 @@ def test_zero_risk_is_safe():
 
 def test_position_size_matches_hand_calculation():
     s = size_position(0.003625, 0.0037101956, 10_000.0, CFG)
-    assert s["qty"] == pytest.approx(586884.87, rel=1e-4)
+    # Sizing includes fees and slippage on both sides, reducing quantity.\n    cost_rate = (CFG.costs.fee_bps + CFG.costs.slip_bps) / 10000.0\n    expected = 50.0 / (abs(0.003625 - 0.0037101956) +\n                       (0.003625 + 0.0037101956) * cost_rate)\n    assert s["qty"] == pytest.approx(expected, rel=1e-9)\n    assert s["qty"] < 586884.87
     assert s["risk_cash"] == pytest.approx(50.0)

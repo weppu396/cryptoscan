@@ -9,19 +9,19 @@ from core import alerts2
 class Exchange:
     id = 'test'
     def __init__(self):
-        self.markets = {f'C{i}/USDT': {'active': True, 'quote': 'USDT', 'base': f'C{i}', 'spot': True} for i in range(150)}
+        from data import CRYPTO_BASES\n        bases = sorted(CRYPTO_BASES)[:100]\n        self.markets = {f'{base}/USDT': {'active': True, 'quote': 'USDT', 'base': base, 'spot': True} for base in bases}
     def load_markets(self): pass
     def fetch_tickers(self):
         return {s: {'quoteVolume': (i+1)*1_000_000} for i,s in enumerate(self.markets)}
 
 
 def test_liquid_top100_never_exceeds_limit():
-    cfg = SimpleNamespace(scan=SimpleNamespace(quote='USDT', exclude_suffixes=[], top_n_symbols=1000, min_quote_vol_24h=60_000_000))
+    cfg = SimpleNamespace(scan=SimpleNamespace(quote='USDT', exclude_suffixes=[], top_n_symbols=1000, min_quote_vol_24h=10_000_000))
     pytest.importorskip("ccxt")
     from data import build_universe
     selected, _ = build_universe(Exchange(), cfg)
     assert len(selected) == 91
-    assert selected[0] == 'C149/USDT'
+    assert selected[0] == list(Exchange().markets)[-1]
 
 
 def test_claim_cannot_be_stolen(tmp_path, monkeypatch):

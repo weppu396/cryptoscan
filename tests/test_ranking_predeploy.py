@@ -5,7 +5,7 @@ from core.opportunities import current_only
 
 def setup(grade, confidence, symbol, status="ACTIONABLE"):
     return SimpleNamespace(symbol=symbol, entry=100., stop=95., tp2=115.,
-        weighted_rr=2., meta={"status": status,
+        rr=3., weighted_rr=2., meta={"status": status,
                               "r": {"grade": grade, "confidence": confidence}})
 
 

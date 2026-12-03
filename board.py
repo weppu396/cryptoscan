@@ -88,6 +88,7 @@ def _auto_pair(load_fn, ex, sym, cfg):
 def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct, equity,
           exch, proxy, cfg_fn, resolve_fn, load_fn, order_card, notify):
     conf = r["confidence"]
+    df = None  # Chart loading can fail; optional replay must remain harmless.
     scan_tf = s.meta.get("ltf") or ltf
     with st.expander(f"{r['grade']} · {s.symbol} · {s.direction.upper()} · "
                      f"{s.meta.get('status')} · conf {conf:.0f}/100"):

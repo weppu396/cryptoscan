@@ -710,6 +710,9 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
 
                 if stt_s == "EXTENDED":
                     watch.append({"symbol": s.symbol, "side": s.direction,
+                                  "strategy": s.meta.get("strategy") or "Unspecified",
+                                  "explanation": str(s.meta.get("confirmation") or next(iter(s.reasons or []), "Signal rationale unavailable")),
+                                  "wait_reason": str(s.meta.get("status_reason") or "Fresh pullback required"),
                                   "grade": s.meta["r"]["grade"], "entry": float(s.entry),
                                   "last_close": float(df["close"].iloc[-1]),
                                   "stop": float(s.stop), "tp1": float(s.tp1),

@@ -15,7 +15,7 @@ def rsi(close: pd.Series, period: int = 14) -> pd.Series:
     ru = up.ewm(alpha=a, adjust=False, min_periods=period).mean()
     rd = dn.ewm(alpha=a, adjust=False, min_periods=period).mean()
     rs = ru / rd.replace(0.0, np.nan)
-    return (100.0 - 100.0 / (1.0 + rs)).fillna(50.0)
+    return (100.0 - 100.0 / (1.0 + rs)).mask((rd == 0) & (ru > 0), 100.0).fillna(50.0)
 
 
 def true_range(df: pd.DataFrame) -> pd.Series:
@@ -56,6 +56,6 @@ def compute_all(df: pd.DataFrame, cfg) -> pd.DataFrame:
     out["ema_slow"] = ema(df["close"], cfg.regime.ema_slow)
     out["rsi"]      = rsi(df["close"], cfg.regime.rsi_period)
     out["adx"]      = adx(df, cfg.regime.adx_period)
-    out["vol_ma"]   = df["volume"].rolling(20).mean()
+    out["vol_ma"]   = df["volume"].shift(1).rolling(20).mean()
     out["vol_ratio"] = df["volume"] / out["vol_ma"].replace(0, np.nan)
     return out

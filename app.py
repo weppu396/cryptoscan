@@ -286,7 +286,7 @@ def _detail_figure(df, tf: str, bars: int = 120, symbol: str = "") -> tuple:
     lo, hi = float(hist["low"].min()), float(hist["high"].max())
     pad = (hi - lo) * 0.03 or max(abs(hi), 1.0) * 0.001
     m = TF_MIN.get(tf, 60)
-    tick = "%H:%M:%S" if m < 1 else "%H:%M" if m < 60 else (
+    tick = "%d %b %H:%M:%S" if m < 1 else (
         "%d %b %H:%M" if m < 1440 else "%d %b")
 
     fig = go.Figure(go.Candlestick(
@@ -1411,6 +1411,8 @@ if MODE == "Trade":
                                                   font=dict(size=10, color=color),
                                                   bgcolor="rgba(15,17,22,0.85)")
                         st.caption("Position box: green = target, red = risk, blue = entry. Display only; not an order.")
+                        if m.get("strategy") == "BOS Retest":
+                            st.caption("BOS Retest signal: confirmed LTF BOS, later retest and direction-aligned candle (score ≥60), HTF bias, ATR stop and opposing swing targets. Volume ratio is informational; AVP/POC is not an entry gate. Verify current price and liquidity before execution.")
                         # Explain the exact BOS level stored by the signal engine.
                         # bos_time is the broken pivot's timestamp, not the breakout time.
                         if m.get("strategy") == "BOS Retest":
@@ -1430,6 +1432,14 @@ if MODE == "Trade":
                                 figure.add_shape(type="line", x0=start, x1=end,
                                                  y0=bos_level, y1=bos_level,
                                                  line=dict(color="#35a7ff", width=2, dash="solid"))
+                                if bos_pivot_time is not None and pd.Timestamp(bos_pivot_time) >= times[0]:
+                                    figure.add_trace(go.Scatter(
+                                        x=[bos_pivot_time], y=[bos_level],
+                                        mode="markers",
+                                        marker=dict(symbol="circle-open", size=10,
+                                                    color="#35a7ff", line=dict(width=2)),
+                                        hovertemplate=f"Confirmed LTF broken pivot: {bos_level:,.6g}<extra></extra>",
+                                        showlegend=False))
                                 figure.add_annotation(x=start, y=bos_level,
                                                       text=f"LTF BOS level {bos_level:,.6g}",
                                                       showarrow=False, yshift=14,

@@ -221,7 +221,17 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
         st.subheader("Watchlist — WAIT for pullback")
         st.caption("Monitoring only. Closed-candle snapshot; rebuild and reconfirm before any entry. No order controls.")
         if bd.get("watchlist"):
-            st.dataframe(pd.DataFrame(bd["watchlist"]), hide_index=True, use_container_width=True)
+            rows = []
+            for w in bd["watchlist"]:
+                rr = plan_rr(w["entry"], w["stop"], w["tp1"], w["tp2"], 0.5)
+                rows.append({"Coin": w["symbol"], "Side": w["side"], "Grade": w["grade"],
+                             "TP1 R:R": f"{rr['rr1']:.2f}R",
+                             "TP2 R:R": f"{rr['rr2']:.2f}R",
+                             "Weighted R:R": f"{rr['weighted']:.2f}R",
+                             "Entry": w["entry"], "Last close": w["last_close"],
+                             "SL": w["stop"], "TP1": w["tp1"], "TP2": w["tp2"],
+                             "Status": w["reason"]})
+            st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
         else:
             st.info("No eligible extended candidates.")
     st.subheader("Ready candidates — verify before execution")

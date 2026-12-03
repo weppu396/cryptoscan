@@ -6,6 +6,7 @@ shift(1); the caller must pass only completed OHLCV candles.
 import numpy as np
 import pandas as pd
 from strategy.setups import Setup, scan_bos_retest
+from core.structure import find_swings
 
 STRATEGIES = (
     "BOS Retest", "Trend Pullback", "Momentum Breakout",
@@ -85,4 +86,32 @@ def scan_seven(sym, df, hb, ind, st, zu, zd, cfg, recent=3, *, zones_at=None):
             # Volatility squeeze: prior narrow Bollinger width, current expansion.
             if good and v>=1.2 and np.isfinite(squeeze.iloc[i]) and width.iloc[i-1]<=squeeze.iloc[i] and (p>upper.iloc[i] if sign==1 else p<lower.iloc[i]):
                 out.append(_candidate(sym,df,ind,cfg,i,direction,'Volatility Squeeze','Low-volatility compression followed by breakout'))
-    return [s for s in out if s is not None and np.isfinite(s.entry) and np.isfinite(s.stop)]
+    # Targets are actual opposing pivots known at the signal, never fabricated R multiples.
+    swings = find_swings(df, cfg.structure.swing_left, cfg.structure.swing_right)
+    valid = []
+    for s in out:
+        if s is None or not np.isfinite(s.entry) or not np.isfinite(s.stop):
+            continue
+        i = df.index.get_loc(s.ts)
+        sign = 1 if s.direction == 'long' else -1
+        risk = sign * (s.entry - s.stop)
+        if risk <= 0:
+            continue
+        levels = sorted({float(p['price']) for p in swings
+                         if p['confirmed_at'] <= i and p['idx'] >= i - cfg.structure.zone_lookback
+                         and p['type'] == ('H' if sign == 1 else 'L')
+                         and sign * (float(p['price']) - s.entry) > 0},
+                        key=lambda p: sign * (p - s.entry))
+        if not levels or sign * (levels[0] - s.entry) / risk < 1.5:
+            continue
+        tp1 = levels[0]
+        tp2 = next((p for p in levels[1:] if sign * (p - s.entry) / risk >= max(3.0, cfg.risk.min_rr)
+                    and sign * (p - tp1) >= 0.25 * s.atr), None)
+        if tp2 is None:
+            continue
+        s.tp1, s.tp2 = tp1, tp2
+        s.rr = sign * (tp2 - s.entry) / risk
+        s.meta['target_basis'] = 'confirmed opposing LTF swing levels'
+        s.reasons.append('Structural targets; intervening levels may impede TP2')
+        valid.append(s)
+    return valid

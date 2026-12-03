@@ -40,7 +40,7 @@ with (
              True, False, False, False)
 """).run()
     assert not app.exception
-    assert len(app.get("plotly_chart")) == 1
+    assert len(app.get("iframe")) == 1  # custom axis-drag chart uses Streamlit HTML iframe
     assert not any("chart error" in caption.value for caption in app.caption)
     for label in ("Alert me", "Log to paper"):
         buttons = [button for button in app.button if button.label == label]
@@ -147,8 +147,9 @@ def test_trade_boxes_and_trend_aligned_zones_render(side, stop, tp1, tp2):
     assert all(s.x1 < risk.x0 for name, s in boxes.items()
                if name.endswith(("supply", "demand")))
     assert len([a for a in fig.layout.annotations if "Supply " in a.text]) == 1
-    history = fig.layout.updatemenus[0].buttons[-1]
-    assert history.label == "Fit history"
+    assert not fig.layout.updatemenus  # native drag/scroll navigation, no overlay buttons
+    assert fig.layout.xaxis.fixedrange is False
+    assert fig.layout.yaxis.fixedrange is False
 
 
 @pytest.mark.parametrize("sign,side", [(1, "bull"), (-1, "bear")])

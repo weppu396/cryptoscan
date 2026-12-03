@@ -499,6 +499,7 @@ def build(df, frame, direction, plan=None, mode="analysis", layers=None,
         already_drawn = any(shape.xref == "x" and shape.y0 == setup_level
                             and shape.line.color == LTF_LINE and shape.line.dash == "solid"
                             for shape in fig.layout.shapes)
+        origin = None
         if not already_drawn:
             # Start at the actual confirmed broken swing, not the breakout candle.
             # If no matching event is available, avoid inventing a pivot origin.

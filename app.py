@@ -731,7 +731,7 @@ def cached_setup_chart_history(exchange, preferred, proxy, symbol, tf):
 @st.cache_data(ttl=30, show_spinner=False)
 def cached_shortlist(exchange, top, min_vol, max_stop_atr,
                      risk_pct, equity, proxy, swing_only=False):
-    from strategy.shortlist import PAIRS, scan_pair, shortlist, signal_window, diagnose_pair, diagnose_candle_failure, diagnose_pattern_conditions
+    from strategy.shortlist import PAIRS, scan_pair, shortlist, signal_window, diagnose_pair, diagnose_candle_failure, diagnose_pattern_conditions, diagnose_pattern_rows
 
     cfg = build_cfg(exchange, top, min_vol, "5m", 2.0, max_stop_atr, risk_pct, equity)
     ex, venue = _resolve(cfg, exchange, proxy)
@@ -743,6 +743,7 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
     gate_counts = {}
     candle_failure_counts = {}
     pattern_condition_counts = {}
+    pattern_condition_rows = []
     pairs = (("4h", "30m"),) if swing_only else PAIRS
     timeframes = tuple(dict.fromkeys(tf for pair in pairs for tf in pair))
     for symbol in symbols:
@@ -766,6 +767,8 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
                                   "CANDLE_STRONG_BODY_BUT_PATTERN_NOT_CONFIRMED"):
                         for reason, count in diagnose_pattern_conditions(high, low, cfg, htf, ltf, now).items():
                             pattern_condition_counts[reason] = pattern_condition_counts.get(reason, 0) + count
+                        pattern_condition_rows.extend(
+                            diagnose_pattern_rows(low_symbol, high, low, cfg, htf, ltf, now))
             if results:
                 candidates.extend(results)
                 step = pd.Timedelta(minutes=chart_minutes(ltf))
@@ -780,6 +783,7 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
         "strategy_gate_counts": gate_counts,
         "candle_failure_counts": candle_failure_counts,
         "pattern_condition_counts": pattern_condition_counts,
+        "pattern_condition_rows": pattern_condition_rows,
         "pairs_expected": len(symbols) * len(pairs),
         "pairs_loaded": complete,
         "pairs_unavailable": len(symbols) * len(pairs) - complete,
@@ -1275,6 +1279,16 @@ if MODE == "Trade":
                             use_container_width=True, hide_index=True)
                     else:
                         st.caption("No direction-correct pattern failures in this scan.")
+                    pattern_rows = audit.get("pattern_condition_rows", [])
+                    if pattern_rows:
+                        st.caption(f"{len(pattern_rows) // 4} unique coin/timeframe checkpoints; "
+                                   "four pattern rows per checkpoint.")
+                        st.dataframe(pd.DataFrame(pattern_rows), use_container_width=True,
+                                     hide_index=True)
+                        st.download_button("Download coin-wise pattern diagnostics CSV",
+                                           pd.DataFrame(pattern_rows).to_csv(index=False).encode("utf-8"),
+                                           file_name="cryptoscan_pattern_diagnostics.csv",
+                                           mime="text/csv")
                     st.caption("Read-only checks on the latest closed LTF candle. "
                                "Each failed pair is assessed against all four patterns; "
                                "counts across patterns are not unique pair counts. "

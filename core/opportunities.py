@@ -72,7 +72,7 @@ def assess(s, candles, *, max_age_bars=2, now=None, timeframe_seconds=None,
 
 
 def rank_key(s):
-    """Grade first, then confidence, weighted R and potential; never raw profit alone."""
+    """Validated candidates: TP2 R first, then weighted R and quality."""
     meta = s.meta or {}
     rt = meta.get('rating') or meta.get('r') or {}
     grade = rt.get('grade', 'D') if isinstance(rt, dict) else getattr(rt, 'grade', 'D')
@@ -88,8 +88,8 @@ def rank_key(s):
             confidence = 0.0
     except (TypeError, ValueError, OverflowError):
         confidence = 0.0
-    return (-GRADES.get(str(grade).strip(), 0), -confidence,
-            -float(weighted), -potential, s.symbol)
+    return (-float(s.rr), -float(weighted), -GRADES.get(str(grade).strip(), 0),
+            -confidence, -potential, s.symbol)
 
 
 def current_only(setups):

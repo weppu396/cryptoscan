@@ -341,6 +341,36 @@ def _scan_closed_pair(symbol, high, low, cfg, htf, ltf, now):
             setup.tp1, setup.tp2 = targets
             setup.rr = setup.rr2
             setup.meta["strategy"] = "BOS Retest"
+            events = [e for e in structure.live(len(high) - 1, Layer.EXTERNAL)
+                      if e.label.value == "BOS" and e.direction == ("bull" if sign == 1 else "bear")]
+            if events:
+                event = max(events, key=lambda e: e.confirm_idx)
+                setup.meta.update(htf_bos_level=float(event.level),
+                                  htf_bos_time=high.index[event.swing_idx])
+            breakout = setup.meta.get("breakout_time")
+            if breakout in low.index:
+                bi = low.index.get_loc(breakout)
+                prior = low.iloc[max(0, bi - 20):bi]
+                opposite = prior[prior["close"] < prior["open"]] if sign == 1 else prior[prior["close"] > prior["open"]]
+                if not opposite.empty and sign * (float(low["close"].iat[bi]) - float(opposite["close"].iat[-1])) >= atr:
+                    z = opposite.iloc[-1]
+                    setup.meta.update(zone_time=opposite.index[-1],
+                                      zone_low=float(z["low"]), zone_high=float(z["high"]))
+                ratios = []
+                for i in (bi, len(low) - 1):
+                    baseline = low["volume"].iloc[max(0, i - 20):i]
+                    mean = float(baseline.mean()) if len(baseline) == 20 else float("nan")
+                    v = float(low["volume"].iat[i])
+                    ratios.append(v / mean if math.isfinite(mean) and mean > 0 and math.isfinite(v) and v > 0 else None)
+                setup.meta.update(breakout_volume_ratio=ratios[0], retest_volume_ratio=ratios[1],
+                                  volume_status=("UNAVAILABLE" if None in ratios else
+                                                 "PASS" if ratios[0] >= 1.0 and ratios[1] >= 1.0 else "FAIL"))
+            setup.meta["retest_verified"] = bool(breakout is not None and breakout < ts and
+                                                  sign * (entry - setup.meta["bos_level"]) > 0 and points >= 60)
+            setup.meta["evidence_confirmed"] = bool(setup.meta.get("htf_bos_level") is not None
+                and setup.meta.get("zone_low") is not None and setup.meta.get("volume_status") == "PASS"
+                and setup.meta["retest_verified"])
+
             setup.reasons.extend([
                 f"Closed retest entry {price(entry)} after reclaiming BOS wick {price(setup.meta['bos_level'])}.",
                 f"Stop {price(setup.stop)} beyond the retest extreme or BOS buffer, whichever is farther, plus {cfg.risk.stop_buffer_atr:g} LTF ATR.",

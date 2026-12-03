@@ -16,6 +16,84 @@ from strategy.selection import best_live_per_market, signal_key
 DEFAULT_CTF = "30m"
 
 
+def _live_monitor(rows, venue, cfg, proxy, resolve_fn, notify):
+    """Session-only polling; never changes scanner signals or places orders."""
+    import math
+    import plotly.graph_objects as go
+    st.subheader("Live price & alerts")
+    st.caption("REST polling every 5 seconds while this session is active. Alerts are session-only; brief crossings between polls can be missed.")
+    if not rows:
+        st.info("Build a board with candidates to monitor.")
+        return
+    choices = {w["symbol"]: w for w in rows}
+    sym = st.selectbox("Monitor market", list(choices), key="live_market")
+    w = choices[sym]
+    tf = st.selectbox("Live candle timeframe", ["3m", "5m", "30m", "1h"], index=1, key="live_tf")
+    level = st.number_input("Alert price", min_value=0.0, value=float(w["entry"]), format="%.8f", key=f"live_level:{sym}")
+    direction = st.selectbox("Alert condition", ["Cross below", "Cross above"], key="live_direction")
+    enabled = st.checkbox("Enable live polling", key="live_enabled")
+    alerts = st.session_state.setdefault("live_price_alerts", {})
+    if st.button("Arm one-shot alert", key="live_arm", disabled=level <= 0):
+        alerts[(venue, sym)] = {"level": level, "direction": direction, "previous": None, "state": "armed"}
+    if st.button("Cancel selected alert", key="live_cancel"):
+        alerts.pop((venue, sym), None)
+    st.caption("Only the selected market is monitored. Keep live polling enabled and this page open.")
+    if not enabled:
+        return
+
+    @st.fragment(run_every=5)
+    def tick():
+        try:
+            ex_key = f"live_exchange:{venue}:{proxy}"
+            if ex_key not in st.session_state:
+                ex, actual = resolve_fn(cfg, venue, proxy)
+                if actual != venue:
+                    raise RuntimeError("Requested venue unavailable")
+                st.session_state[ex_key] = ex
+            ex = st.session_state[ex_key]
+            bars = ex.fetch_ohlcv(sym, timeframe=tf, limit=200)
+            df = pd.DataFrame(bars, columns=["ts", "open", "high", "low", "close", "volume"])
+            if df.empty:
+                raise ValueError("No candles")
+            df["ts"] = pd.to_datetime(df["ts"], unit="ms", utc=True)
+            now = pd.Timestamp.now(tz="UTC")
+            age = (now - df["ts"].iloc[-1]).total_seconds()
+            if age < -10 or age >= chart_minutes(tf) * 60 + 15:
+                raise ValueError("Stale candle feed")
+            price = float(df["close"].iloc[-1])
+            if not math.isfinite(price) or price <= 0:
+                raise ValueError("Invalid price")
+            st.metric("Latest candle price", f"{price:.8g}")
+            st.caption(f"Fetched {now:%H:%M:%S} UTC · current candle may be incomplete")
+            fig = go.Figure(go.Candlestick(x=df["ts"], open=df["open"], high=df["high"], low=df["low"], close=df["close"]))
+            for name, color in (("entry", "gray"), ("stop", "red"), ("tp1", "green"), ("tp2", "green")):
+                fig.add_hline(y=float(w[name]), line_color=color, annotation_text=name.upper())
+            a = alerts.get((venue, sym))
+            if a:
+                fig.add_hline(y=a["level"], line_color="orange", annotation_text="Alert")
+                prev = a["previous"]
+                if a["state"] == "armed" and prev is not None:
+                    crossed = (prev >= a["level"] > price if a["direction"] == "Cross below" else prev <= a["level"] < price)
+                    if crossed:
+                        a["state"] = "sending"
+                        try:
+                            ok, msg = notify(f"CryptoScan {venue} {sym}: {a['direction']} {a['level']}; observed {price}. Review chart before entry.")
+                            a["state"] = "sent" if ok else "delivery failed"
+                            a["message"] = str(msg)
+                        except Exception:
+                            a["state"] = "delivery uncertain"
+                a["previous"] = price
+                st.write("Alert:", a["state"], a.get("message", ""))
+            fig.update_layout(uirevision=f"{venue}:{sym}:{tf}", xaxis_rangeslider_visible=False, height=450)
+            st.plotly_chart(fig, use_container_width=True, key=f"live_plot:{sym}:{tf}")
+        except Exception as e:
+            st.warning(f"Live feed unavailable; alerts paused: {type(e).__name__}: {e}")
+            a = alerts.get((venue, sym))
+            if a:
+                a["previous"] = None
+    tick()
+
+
 def _auto_pair(load_fn, ex, sym, cfg):
     """Load the same timeframe pair used to generate the setup."""
     key = f"pair:{ex.id}:{sym}:{cfg.scan.htf}:{cfg.scan.ltf}"
@@ -236,6 +314,13 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
             st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
         else:
             st.info("No eligible extended candidates.")
+    if bd:
+        monitor_rows = [{"symbol": s.symbol, "entry": s.entry, "stop": s.stop,
+                         "tp1": s.tp1, "tp2": s.tp2} for s in board]
+        monitor_rows.extend(bd.get("watchlist", []))
+        _live_monitor(monitor_rows, bd.get("venue", exch),
+                      cfg_fn(exch, b_top, min_vol, ltf, min_rr, max_stop_atr, risk_pct, equity),
+                      proxy, resolve_fn, notify)
     st.subheader("Ready candidates — verify before execution")
     if not board:
         st.info("No actionable candidates in this scan.")

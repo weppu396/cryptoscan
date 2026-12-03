@@ -1412,7 +1412,34 @@ if MODE == "Trade":
                                                   bgcolor="rgba(15,17,22,0.85)")
                         st.caption("Position box: green = target, red = risk, blue = entry. Display only; not an order.")
                         if m.get("strategy") == "BOS Retest":
-                            st.caption("BOS Retest signal: confirmed LTF BOS, later retest and direction-aligned candle (score ≥60), HTF bias, ATR stop and opposing swing targets. Volume ratio is informational; AVP/POC is not an entry gate. Verify current price and liquidity before execution.")
+                            st.caption("BOS Retest signal: confirmed LTF BOS, later retest and direction-aligned candle (score ≥60), HTF bias, ATR stop and opposing swing targets. See the evidence panel for volume and HTF BOS confirmation. Verify current price and liquidity before execution.")
+                        if m.get("strategy") == "BOS Retest":
+                            hlevel = m.get("htf_bos_level")
+                            zone_low = m.get("zone_low")
+                            volume_status = m.get("volume_status", "UNAVAILABLE")
+                            st.write(f"**HTF BOS:** {'PASS' if hlevel is not None else 'UNAVAILABLE'} · "
+                                     f"**Zone:** {'VISIBLE' if zone_low is not None else 'UNAVAILABLE'} · "
+                                     f"**Volume:** {volume_status} · "
+                                     f"**Retest:** {'PASS' if m.get('retest_verified') else 'UNVERIFIED'}")
+                            for label, key in (("Breakout", "breakout_volume_ratio"), ("Retest", "retest_volume_ratio")):
+                                ratio = m.get(key)
+                                st.caption(f"{label} volume: {ratio:.2f}× prior 20-bar mean" if ratio is not None else f"{label} volume: unavailable")
+                            if not m.get("evidence_confirmed"):
+                                st.warning("WAIT — BOS retest evidence incomplete; not a confirmed demo entry.")
+                            if hlevel is not None:
+                                figure.add_shape(type="line", x0=max(pd.Timestamp(m["htf_bos_time"]), times[0]),
+                                                 x1=x1, y0=hlevel, y1=hlevel,
+                                                 line=dict(color="#eab308", width=2, dash="solid"))
+                                figure.add_annotation(x=x1, y=hlevel, text=f"HTF {m['htf']} BOS {hlevel:,.6g}",
+                                                      showarrow=False, yshift=12, font=dict(color="#eab308", size=11))
+                            if zone_low is not None:
+                                color = "rgba(22,199,132,0.13)" if s.direction == "long" else "rgba(234,57,67,0.13)"
+                                figure.add_shape(type="rect", x0=max(pd.Timestamp(m["zone_time"]), times[0]), x1=x1,
+                                                 y0=zone_low, y1=m["zone_high"], fillcolor=color,
+                                                 line=dict(width=0), layer="below")
+                                figure.add_annotation(x=x0, y=(zone_low + m["zone_high"]) / 2,
+                                                      text="LTF Demand" if s.direction == "long" else "LTF Supply",
+                                                      showarrow=False, font=dict(size=10))
                         # Explain the exact BOS level stored by the signal engine.
                         # bos_time is the broken pivot's timestamp, not the breakout time.
                         if m.get("strategy") == "BOS Retest":
@@ -1428,7 +1455,7 @@ if MODE == "Trade":
                                 start = bos_pivot_time if bos_pivot_time is not None else times[0]
                                 if pd.Timestamp(start) < pd.Timestamp(times[0]):
                                     start = times[0]
-                                end = max(pd.Timestamp(retest_time), pd.Timestamp(start) + step)
+                                end = max(x1, pd.Timestamp(start) + step)
                                 figure.add_shape(type="line", x0=start, x1=end,
                                                  y0=bos_level, y1=bos_level,
                                                  line=dict(color="#35a7ff", width=2, dash="solid"))
@@ -1459,12 +1486,13 @@ if MODE == "Trade":
                                                           ax=0, ay=35,
                                                           font=dict(size=10, color="#e9edf5"),
                                                           bgcolor="rgba(15,17,22,0.85)")
-                                st.caption("BOS: blue line = broken LTF swing level, from original pivot toward retest. Breakout marker = actual LTF BOS candle; retest marker = actual signal candle. HTF direction is a filter; HTF BOS is not claimed without verified HTF pivot data.")
+                                st.caption("BOS: blue line = broken LTF swing level, from original pivot toward retest. Breakout marker = actual LTF BOS candle; retest marker = actual signal candle. Yellow line = verified HTF BOS when available.")
                             else:
                                 st.caption("BOS structure level unavailable in this signal; no inferred line drawn.")
 
                         lo, hi = figure.layout.yaxis.range
                         levels = (s.entry, s.stop, s.tp1, s.tp2)
+                        levels += tuple(float(m[k]) for k in ("htf_bos_level", "zone_low", "zone_high") if m.get(k) is not None)
                         if m["strategy"] == "Trend Channel Retest" and m.get("channel"):
                             from chart_axes import add_channel_boundaries
                             levels += add_channel_boundaries(figure, m["channel"])

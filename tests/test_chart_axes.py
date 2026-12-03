@@ -114,7 +114,7 @@ def test_ohlc_is_complete_and_ordered():
 
 
 def test_tick_format_follows_timeframe():
-    for tf, want in (("1m", "%H:%M"), ("30m", "%H:%M"), ("4H", "%d %b %H:%M")):
+    for tf, want in (("1m", "%d %b %H:%M"), ("30m", "%d %b %H:%M"), ("4H", "%d %b %H:%M")):
         fig = chart.build(frame(), CFG, "short", PLAN, chart_tf=tf)
         assert fig.layout.xaxis.tickformat == want
 

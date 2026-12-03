@@ -8,7 +8,9 @@ class Venue:
     options = {'fetchOHLCVLimit': 1000}
     rateLimit = 0
     def __init__(self):
-        from data import CRYPTO_BASES\n        bases = sorted(CRYPTO_BASES)[:100]\n        self.markets = {f'{base}/USDT': {'active': True, 'quote': 'USDT', 'base': base, 'spot': True} for base in bases}
+        from data import CRYPTO_BASES
+        bases = sorted(CRYPTO_BASES)[:100]
+        self.markets = {f'{base}/USDT': {'active': True, 'quote': 'USDT', 'base': base, 'spot': True} for base in bases}
         self.markets['BAD/USDT'] = {'active': True, 'quote': 'USDT', 'base': 'BAD', 'spot': True}
         self.markets['FAKE/USDT'] = {'active': True, 'quote': 'USDT', 'base': 'FAKE'}
     def load_markets(self): return self.markets

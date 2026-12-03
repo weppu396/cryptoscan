@@ -204,6 +204,38 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
             except (ValueError, TypeError, KeyError) as exc:
                 st.caption(f"Replay unavailable: {exc}")
 
+        with st.expander("Time Machine · 10,000 scenario simulations (research)"):
+            st.caption("Optional on-demand simulation, not a calibrated prediction. "
+                       "Uses only closed candles before the setup; does not alter signals.")
+            mc_key = f"mc:{venue}:{s.symbol}:{s.ts}:{s.entry}:{s.stop}:{s.tp2}"
+            if st.button("Run 10,000 simulations", key=f"{card_key}:mc"):
+                try:
+                    from strategy.monte_carlo import simulate
+                    if df is None:
+                        st.warning("Historical candles unavailable.")
+                    else:
+                        pre_signal = df.sort_index().iloc[:-1]
+                        pre_signal = pre_signal.loc[pre_signal.index < s.ts]
+                        with st.spinner("Simulating closed-candle scenarios..."):
+                            result = simulate(pre_signal, s.direction, s.entry,
+                                              s.stop, s.tp2)
+                        st.session_state[mc_key] = result
+                except (ValueError, TypeError, KeyError) as exc:
+                    st.warning(f"Simulation unavailable: {exc}")
+            result = st.session_state.get(mc_key)
+            if result is not None:
+                st.write(f"**Target first:** {result.target_pct:.1f}% · "
+                         f"**Stop first:** {result.stop_pct:.1f}% · "
+                         f"**Neither:** {result.neither_pct:.1f}%")
+                st.write(f"**Mean net R:** {result.mean_net_r:+.2f} · "
+                         f"**Median:** {result.median_net_r:+.2f} · "
+                         f"**5–95% range:** {result.p05_net_r:+.2f} to "
+                         f"{result.p95_net_r:+.2f}R")
+                st.caption(f"{result.simulations:,} scenarios · seed {result.seed} · "
+                           f"{result.source_bars} pre-signal bars. "
+                           "Scenarios are dependent on historical sampling; "
+                           "not real win probabilities.")
+
         rr = plan_rr(s.entry, s.stop, s.tp1, s.tp2, 0.5)
 
         st.write(f"**Logic** {' · '.join(s.reasons) or '—'}")

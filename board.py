@@ -17,80 +17,51 @@ DEFAULT_CTF = "30m"
 
 
 def _live_monitor(rows, venue, cfg, proxy, resolve_fn, notify):
-    """Session-only polling; never changes scanner signals or places orders."""
+    """Simple session-only alert panel; no duplicate chart."""
     import math
-    import plotly.graph_objects as go
-    st.subheader("Live price & alerts")
-    st.caption("REST polling every 5 seconds while this session is active. Alerts are session-only; brief crossings between polls can be missed.")
+    st.subheader("Price alerts")
     if not rows:
-        st.info("Build a board with candidates to monitor.")
         return
     choices = {w["symbol"]: w for w in rows}
     sym = st.selectbox("Monitor market", list(choices), key="live_market")
-    w = choices[sym]
-    tf = st.selectbox("Live candle timeframe", ["3m", "5m", "30m", "1h"], index=1, key="live_tf")
-    level = st.number_input("Alert price", min_value=0.0, value=float(w["entry"]), format="%.8f", key=f"live_level:{sym}")
+    level = st.number_input("Alert price", min_value=0.0, value=float(choices[sym]["entry"]), format="%.8f", key=f"live_level:{sym}")
     direction = st.selectbox("Alert condition", ["Cross below", "Cross above"], key="live_direction")
-    enabled = st.checkbox("Enable live polling", key="live_enabled")
     alerts = st.session_state.setdefault("live_price_alerts", {})
-    if st.button("Arm one-shot alert", key="live_arm", disabled=level <= 0):
+    if st.button("Set alert", key="live_arm", disabled=level <= 0):
         alerts[(venue, sym)] = {"level": level, "direction": direction, "previous": None, "state": "armed"}
-    if st.button("Cancel selected alert", key="live_cancel"):
-        alerts.pop((venue, sym), None)
-    st.caption("Only the selected market is monitored. Keep live polling enabled and this page open.")
-    if not enabled:
-        return
-
     @st.fragment(run_every=5)
     def tick():
-        try:
-            ex_key = f"live_exchange:{venue}:{proxy}"
-            if ex_key not in st.session_state:
-                ex, actual = resolve_fn(cfg, venue, proxy)
-                if actual != venue:
-                    raise RuntimeError("Requested venue unavailable")
-                st.session_state[ex_key] = ex
-            ex = st.session_state[ex_key]
-            bars = ex.fetch_ohlcv(sym, timeframe=tf, limit=200)
-            df = pd.DataFrame(bars, columns=["ts", "open", "high", "low", "close", "volume"])
-            if df.empty:
-                raise ValueError("No candles")
-            df["ts"] = pd.to_datetime(df["ts"], unit="ms", utc=True)
-            now = pd.Timestamp.now(tz="UTC")
-            age = (now - df["ts"].iloc[-1]).total_seconds()
-            if age < -10 or age >= chart_minutes(tf) * 60 + 15:
-                raise ValueError("Stale candle feed")
-            price = float(df["close"].iloc[-1])
-            if not math.isfinite(price) or price <= 0:
-                raise ValueError("Invalid price")
-            st.metric("Latest candle price", f"{price:.8g}")
-            st.caption(f"Fetched {now:%H:%M:%S} UTC · current candle may be incomplete")
-            fig = go.Figure(go.Candlestick(x=df["ts"], open=df["open"], high=df["high"], low=df["low"], close=df["close"]))
-            for name, color in (("entry", "gray"), ("stop", "red"), ("tp1", "green"), ("tp2", "green")):
-                fig.add_hline(y=float(w[name]), line_color=color, annotation_text=name.upper())
-            a = alerts.get((venue, sym))
-            if a:
-                fig.add_hline(y=a["level"], line_color="orange", annotation_text="Alert")
+        a = alerts.get((venue, sym))
+        if not a:
+            return
+        if a["state"] == "armed":
+            try:
+                key = f"live_exchange:{venue}:{proxy}"
+                if key not in st.session_state:
+                    ex, actual = resolve_fn(cfg, venue, proxy)
+                    if actual != venue:
+                        raise RuntimeError("Requested venue unavailable")
+                    st.session_state[key] = ex
+                ticker = st.session_state[key].fetch_ticker(sym)
+                price = float(ticker["last"])
+                stamp = ticker.get("timestamp")
+                if stamp is not None and abs(pd.Timestamp.now(tz="UTC").timestamp()*1000 - stamp) > 30000:
+                    raise ValueError("Stale ticker")
+                if not math.isfinite(price) or price <= 0:
+                    raise ValueError("Invalid price")
                 prev = a["previous"]
-                if a["state"] == "armed" and prev is not None:
-                    crossed = (prev >= a["level"] > price if a["direction"] == "Cross below" else prev <= a["level"] < price)
-                    if crossed:
-                        a["state"] = "sending"
-                        try:
-                            ok, msg = notify(f"CryptoScan {venue} {sym}: {a['direction']} {a['level']}; observed {price}. Review chart before entry.")
-                            a["state"] = "sent" if ok else "delivery failed"
-                            a["message"] = str(msg)
-                        except Exception:
-                            a["state"] = "delivery uncertain"
+                if prev is not None and (prev >= a["level"] > price if a["direction"] == "Cross below" else prev <= a["level"] < price):
+                    a["state"] = "sending"
+                    ok, msg = notify(f"CryptoScan {venue} {sym}: {a['direction']} {a['level']}; observed {price}. Review chart.")
+                    a["state"] = "sent" if ok else "delivery failed"
+                    a["message"] = str(msg)
                 a["previous"] = price
-                st.write("Alert:", a["state"], a.get("message", ""))
-            fig.update_layout(uirevision=f"{venue}:{sym}:{tf}", xaxis_rangeslider_visible=False, height=450)
-            st.plotly_chart(fig, use_container_width=True, key=f"live_plot:{sym}:{tf}")
-        except Exception as e:
-            st.warning(f"Live feed unavailable; alerts paused: {type(e).__name__}: {e}")
-            a = alerts.get((venue, sym))
-            if a:
+            except Exception:
                 a["previous"] = None
+                if a["state"] == "sending":
+                    a["state"] = "delivery uncertain"
+                st.caption("Alert feed unavailable; waiting for fresh data.")
+        st.caption(f"Alert {a['state']}: {sym} {a['direction']} {a['level']} · {a.get('message', '')}")
     tick()
 
 
@@ -147,13 +118,46 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                 plan = {"entry": s.entry, "sl": s.stop, "tp1": s.tp1,
                         "tp2": s.tp2, "bos_level": s.meta.get("bos_level"),
                         "bos_time": s.meta.get("bos_time")}
-                axis_drag_chart.plotly_chart(chart.build(df, cfg, s.direction, plan,
-                                            chart_tf=ctf, analysis_df=cdf,
-                                            htf_df=htf_df, ltf_df=ltf_df,
-                                            pair=pair, symbol=s.symbol),
-                                use_container_width=True,
-                                key=f"{card_key}:chart",
-                                config={"scrollZoom": True, "displaylogo": False})
+                @st.fragment(run_every=5 if st.session_state.get("live_market") == s.symbol else None)
+                def live_chart():
+                    # Preserve the full initial history; merge recent exchange candles.
+                    history_key = f"{card_key}:history:{ctf}"
+                    history = st.session_state.get(history_key, df)
+                    fresh = False
+                    if st.session_state.get("live_market") == s.symbol:
+                        try:
+                            bars = ex.fetch_ohlcv(s.symbol, timeframe=data_tf(ctf), limit=100)
+                            patch = pd.DataFrame(bars, columns=["ts", "open", "high", "low", "close", "volume"])
+                            patch.index = pd.to_datetime(patch.pop("ts"), unit="ms", utc=True)
+                            if history.index.tz is None:
+                                patch.index = patch.index.tz_localize(None)
+                            else:
+                                patch.index = patch.index.tz_convert(history.index.tz)
+                            stamp = pd.Timestamp(patch.index[-1])
+                            stamp = stamp.tz_localize("UTC") if stamp.tzinfo is None else stamp.tz_convert("UTC")
+                            age = (pd.Timestamp.now(tz="UTC") - stamp).total_seconds()
+                            if not 0 <= age < chart_minutes(data_tf(ctf))*60 + 15:
+                                raise ValueError("Stale candles")
+                            history = pd.concat([history, patch]).sort_index()
+                            history = history[~history.index.duplicated(keep="last")].tail(3000)
+                            st.session_state[history_key] = history
+                            fresh = True
+                        except Exception:
+                            st.caption("Live candle feed unavailable; displaying last snapshot.")
+                    fig = chart.build(history, cfg, s.direction, plan,
+                                      chart_tf=ctf, analysis_df=cdf, htf_df=htf_df,
+                                      ltf_df=ltf_df, pair=pair, symbol=s.symbol)
+                    price = float(history["close"].iloc[-1])
+                    fig.add_hline(y=price, line_color="#22b8cf", line_dash="dot",
+                                  annotation_text=f"{'Live' if fresh else 'Last'} {price:.6g}", annotation_position="top right")
+                    alert = st.session_state.get("live_price_alerts", {}).get((venue, s.symbol))
+                    if alert and alert["state"] == "armed":
+                        fig.add_hline(y=alert["level"], line_color="orange", annotation_text="Alert")
+                    fig.update_layout(uirevision=f"{card_key}:{ctf}")
+                    axis_drag_chart.plotly_chart(fig, use_container_width=True,
+                                               key=f"{card_key}:chart",
+                                               config={"scrollZoom": True, "displaylogo": False})
+                live_chart()
                 with st.expander("How to read this chart"):
                     st.markdown(chart.legend_md())
         except Exception as e:
@@ -260,8 +264,7 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
     if bd and bd.get("scanned_at"):
         age = pd.Timestamp.now(tz="UTC") - pd.Timestamp(bd["scanned_at"])
         if age >= pd.Timedelta(minutes=chart_minutes(bd["ltf"])):
-            st.info("This snapshot has expired. Build the board for current setups.")
-            return
+            st.warning("Scan snapshot expired. Rebuild before execution; live monitoring may continue.")
     if bd:
         st.caption(f"venue {bd['venue']} · universe {bd['universe']} · loaded "
                    f"{bd['loaded']} · failed {bd['err']} · raw {bd['raw']} · "

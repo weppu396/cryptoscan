@@ -137,60 +137,17 @@ def diagnose_candle_failure(high, low, cfg, htf, ltf, now):
 
 
 def diagnose_pattern_conditions(high, low, cfg, htf, ltf, now):
-    """Read-only first-failed-condition counts for each actual candle pattern."""
-    try:
-        h_step = pd.Timedelta(minutes=chart_minutes(htf))
-        l_step = pd.Timedelta(minutes=chart_minutes(ltf))
-        low = low.loc[low.index + l_step <= now]
-        ts = low.index[-1]
-        high = high.loc[high.index + h_step <= ts + l_step]
-        bias = run(high, "", htf, cfg).state_at(Layer.EXTERNAL, len(high) - 1)
-        if bias not in ("up", "down") or len(low) < 3:
-            return {"CONTEXT_UNAVAILABLE": 1}
-        direction = "long" if bias == "up" else "short"
-        atr = float(compute_all(low, cfg)["atr"].iat[-1])
-        if not math.isfinite(atr) or atr <= 0:
-            return {"ATR_INVALID": 1}
-        _, score = quality(low, len(low) - 1, atr, direction)
-        if score >= 60:
-            return {"CANDLE_NOW_PASSES": 1}
-        o, h, l, c = (float(low[k].iat[-1]) for k in ("open", "high", "low", "close"))
-        po, pc = (float(low[k].iat[-2]) for k in ("open", "close"))
-        span, body = h - l, abs(c - o)
-        if span < 0.25 * atr or span <= 0:
-            return {"RANGE_BELOW_MINIMUM": 1}
-        ratio = body / span
-        upper, lower = h - max(o, c), min(o, c) - l
-        bullish = direction == "long"
-        tests = {
-            "ENGULFING": [
-                ("BODY_DIRECTION_INVALID", c > o if bullish else c < o),
-                ("PREVIOUS_CANDLE_NOT_OPPOSITE", pc < po if bullish else pc > po),
-                ("BODY_DOES_NOT_ENGULF", c >= po and o <= pc if bullish else c <= po and o >= pc),
-                ("BODY_RATIO_BELOW_0_55", ratio >= 0.55),
-            ],
-            "HAMMER_OR_SHOOTING_STAR": [
-                ("REJECTION_WICK_BELOW_2X_BODY", (lower if bullish else upper) >= 2 * body),
-                ("REJECTION_WICK_BELOW_0_5_ATR", (lower if bullish else upper) >= 0.5 * atr),
-                ("BODY_RATIO_ABOVE_0_35", ratio <= 0.35),
-                ("CLOSE_LOCATION_INVALID", c > l + 0.6 * span if bullish else c < h - 0.6 * span),
-            ],
-            "PIN": [
-                ("BODY_RATIO_ABOVE_0_25", ratio <= 0.25),
-                ("REJECTION_WICK_BELOW_0_6_RANGE", (lower if bullish else upper) >= 0.6 * span),
-            ],
-            "MARUBOZU": [
-                ("BODY_DIRECTION_INVALID", c > o if bullish else c < o),
-                ("BODY_RATIO_BELOW_0_70", ratio >= 0.7),
-                ("CLOSE_NOT_NEAR_EXTREME", c >= h - 0.15 * span if bullish else c <= l + 0.15 * span),
-            ],
-        }
-        return {name + "__" + next((label for label, ok in checks if not ok), "ALL_CHECKS_PASS"): 1
-                for name, checks in tests.items()}
-    except Exception as error:
-        return {"PATTERN_DIAGNOSTIC_ERROR_" + type(error).__name__: 1}
+    """Read-only pattern reasons from the same checkpoint rows as CSV export.
 
-
+    The per-pattern condition checks live in diagnose_pattern_rows, so the
+    dashboard and CSV cannot silently disagree about a candle's failure.
+    """
+    rows = diagnose_pattern_rows("", high, low, cfg, htf, ltf, now)
+    if rows:
+        return {row["Pattern"] + "__" + row["Failed Condition"]: 1 for row in rows}
+    # A missing row is not necessarily a passing pattern: report context
+    # separately rather than fabricating a failure reason.
+    return {"NO_FAILED_PATTERN_ROWS": 1}
 
 def diagnose_pattern_rows(symbol, high, low, cfg, htf, ltf, now):
     """Per-pattern, per-market read-only evidence for the latest closed candle."""

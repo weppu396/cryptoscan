@@ -159,13 +159,12 @@ def diagnose_pattern_conditions(high, low, cfg, htf, ltf, now):
         span, body = h - l, abs(c - o)
         if span < 0.25 * atr or span <= 0:
             return {"RANGE_BELOW_MINIMUM": 1}
-        if (c <= o if direction == "long" else c >= o):
-            return {"DIRECTION_OPPOSITE_OR_FLAT": 1}
         ratio = body / span
         upper, lower = h - max(o, c), min(o, c) - l
         bullish = direction == "long"
         tests = {
             "ENGULFING": [
+                ("BODY_DIRECTION_INVALID", c > o if bullish else c < o),
                 ("PREVIOUS_CANDLE_NOT_OPPOSITE", pc < po if bullish else pc > po),
                 ("BODY_DOES_NOT_ENGULF", c >= po and o <= pc if bullish else c <= po and o >= pc),
                 ("BODY_RATIO_BELOW_0_55", ratio >= 0.55),
@@ -181,6 +180,7 @@ def diagnose_pattern_conditions(high, low, cfg, htf, ltf, now):
                 ("REJECTION_WICK_BELOW_0_6_RANGE", (lower if bullish else upper) >= 0.6 * span),
             ],
             "MARUBOZU": [
+                ("BODY_DIRECTION_INVALID", c > o if bullish else c < o),
                 ("BODY_RATIO_BELOW_0_70", ratio >= 0.7),
                 ("CLOSE_NOT_NEAR_EXTREME", c >= h - 0.15 * span if bullish else c <= l + 0.15 * span),
             ],
@@ -219,14 +219,14 @@ def diagnose_pattern_rows(symbol, high, low, cfg, htf, ltf, now):
         span, body = h - l, abs(c - o)
         if span < 0.25 * atr or span <= 0:
             return []
-        if (c <= o if direction == "long" else c >= o):
-            return []
+        # Hammer and pin can pass regardless of candle body direction.
         ratio = body / span
         upper, lower = h - max(o, c), min(o, c) - l
         wick = lower if direction == "long" else upper
         bullish = direction == "long"
         checks = {
             "ENGULFING": [
+                ("BODY_DIRECTION_INVALID", c > o if bullish else c < o),
                 ("PREVIOUS_CANDLE_NOT_OPPOSITE", pc < po if bullish else pc > po),
                 ("BODY_DOES_NOT_ENGULF", c >= po and o <= pc if bullish else c <= po and o >= pc),
                 ("BODY_RATIO_BELOW_0_55", ratio >= 0.55)],
@@ -239,6 +239,7 @@ def diagnose_pattern_rows(symbol, high, low, cfg, htf, ltf, now):
                 ("BODY_RATIO_ABOVE_0_25", ratio <= 0.25),
                 ("REJECTION_WICK_BELOW_0_6_RANGE", wick >= 0.6 * span)],
             "MARUBOZU": [
+                ("BODY_DIRECTION_INVALID", c > o if bullish else c < o),
                 ("BODY_RATIO_BELOW_0_70", ratio >= 0.7),
                 ("CLOSE_NOT_NEAR_EXTREME", c >= h - 0.15 * span if bullish else c <= l + 0.15 * span)],
         }

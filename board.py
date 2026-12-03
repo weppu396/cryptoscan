@@ -178,6 +178,31 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
         except Exception as e:
             st.caption(f"chart error: {type(e).__name__}: {e}")
 
+        # Optional historical outcome check: never changes setup selection or orders.
+        # This is NOT a Monte Carlo probability or a backtest of the strategy.
+        with st.expander("Time Machine · post-signal replay (research)"):
+            st.caption("Observed outcome only; assumes entry was filled at the "
+                       "planned price. Same-bar stop/target resolves to stop. "
+                       "Not a trading recommendation or win probability.")
+            try:
+                from strategy.time_machine import replay_trade
+                if df is None or not hasattr(df, "index"):
+                    st.info("Historical candles unavailable.")
+                else:
+                    closed = df.sort_index().iloc[:-1]
+                    future = closed.loc[closed.index > s.ts]
+                    if future.empty:
+                        st.info("No completed candles after this signal yet.")
+                    else:
+                        outcome = replay_trade(future, s.direction, s.entry,
+                                               s.stop, s.tp2, max_bars=96)
+                        st.write(f"**{outcome.status}** · {outcome.bars} bars · "
+                                 f"{outcome.net_r:+.2f}R estimated net "
+                                 "(illustrative fees and slippage)")
+                        st.caption(outcome.reason)
+            except (ValueError, TypeError, KeyError) as exc:
+                st.caption(f"Replay unavailable: {exc}")
+
         rr = plan_rr(s.entry, s.stop, s.tp1, s.tp2, 0.5)
 
         st.write(f"**Logic** {' · '.join(s.reasons) or '—'}")

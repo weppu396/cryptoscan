@@ -149,7 +149,7 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
                "Charts are capped at 6 to stay inside rate limits.")
 
     g1, g2 = st.columns(2)
-    b_top = g1.slider("Universe size", 10, 60, 25, step=5, key="b_top")
+    b_top = g1.slider("Universe size", 10, 100, 25, step=5, key="b_top")
     b_grade = g2.select_slider("Minimum grade", ["D", "C", "B", "A", "A+"],
                                value="C", key="b_grade")
 
@@ -189,7 +189,7 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
                    f"{bd['loaded']} · failed {bd['err']} · raw {bd['raw']} · "
                    f"kept {bd['kept']} · stale {bd['stale']} · live "
                    f"{len(board)} markets · alternate setups "
-                   f"{bd.get('alternate_setups', 0)} · played {bd.get('extended', 0)} · "
+                   f"{bd.get('alternate_setups', 0)} · extended {bd.get('extended', 0)} · "
                    f"invalid {bd.get('invalid', 0)} · below grade "
                    f"{bd['below_grade']} · mtf {bd['mtf_skip']} · volume "
                    f"{bd['vol_skip']} · no anchor {bd['no_anchor']} · scan "
@@ -206,15 +206,27 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
             st.warning("Most symbols failed — rate limiting. Lower universe size "
                        "or choose a venue manually.")
         if bd["kept"] and not (bd.get("actionable", 0) + bd.get("better", 0)):
-            st.warning("Setups were found but every one has already run away "
-                       "from its entry. Raise freshness hours, or wait for a "
-                       "pullback into the zone.")
+            st.warning("No current entry passed the opportunity gate. See rejection reasons below.")
         if bd["stale"] > bd["kept"]:
             st.caption(f"{bd['stale']} setups fell outside the {bd['recent']}h "
                        f"freshness window. Raise it to see more.")
 
+    if bd:
+        with st.expander("Rejection reasons", expanded=not bool(board)):
+            reasons = bd.get("rejection_reasons", {})
+            if reasons:
+                st.dataframe(pd.DataFrame([{"reason": k, "count": v} for k, v in sorted(reasons.items(), key=lambda x: -x[1])]), hide_index=True)
+            else:
+                st.caption("No opportunity-gate rejections recorded.")
+        st.subheader("Watchlist — WAIT for pullback")
+        st.caption("Monitoring only. Closed-candle snapshot; rebuild and reconfirm before any entry. No order controls.")
+        if bd.get("watchlist"):
+            st.dataframe(pd.DataFrame(bd["watchlist"]), hide_index=True, use_container_width=True)
+        else:
+            st.info("No eligible extended candidates.")
+    st.subheader("Ready candidates — verify before execution")
     if not board:
-        st.info("No board yet, or every setup has already played out.")
+        st.info("No actionable candidates in this scan.")
         return
 
     st.dataframe(pd.DataFrame([{

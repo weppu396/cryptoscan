@@ -146,7 +146,7 @@ def _tick(tf):
     if m < 1:
         return "%H:%M:%S"
     if m < 60:
-        return "%H:%M"
+        return "%d %b %H:%M"
     if m < 1440:
         return "%d %b %H:%M"
     return "%d %b"
@@ -500,13 +500,32 @@ def build(df, frame, direction, plan=None, mode="analysis", layers=None,
                             and shape.line.color == LTF_LINE and shape.line.dash == "solid"
                             for shape in fig.layout.shapes)
         if not already_drawn:
-            _struct(fig, setup_time, setup_level, structure_end, LTF_LINE, 1.8, "solid")
+            # Start at the actual confirmed broken swing, not the breakout candle.
+            # If no matching event is available, avoid inventing a pivot origin.
+            origin = None
+            source = layer_frame(Layer.INTERNAL)
+            for event in getattr(frame, "events", []):
+                if (_lay(event) != Layer.INTERNAL.value
+                        or _lab(event) not in BOS_LABELS
+                        or not np.isclose(float(_sv(event, "level", np.nan)),
+                                          setup_level, rtol=1e-8, atol=1e-8)):
+                    continue
+                pivot_idx = int(_sv(event, "swing_idx", -1))
+                if 0 <= pivot_idx < len(source):
+                    pivot_time = source.index[pivot_idx]
+                    if pivot_time <= setup_time and (origin is None or pivot_time > origin):
+                        origin = pivot_time
+            if origin is not None:
+                _struct(fig, origin, setup_level, structure_end, LTF_LINE, 1.8, "solid")
+            else:
+                _struct(fig, setup_time, setup_level, structure_end, LTF_LINE, 1.8, "dot")
         focus_times.append(setup_time)
         focus_prices.append(setup_level)
         fig.add_annotation(
             name="ltf-structure-endpoint", x=structure_end, y=setup_level,
             xref="x", yref="y", xanchor="right", yanchor="top", yshift=-7,
-            text=f"<b>LTF {ltf_label} setup BOS</b> · {setup_level:,.10g}",
+            text=f"<b>LTF {ltf_label} setup BOS</b> · {setup_level:,.10g}"
+                 + (" · origin unverified" if not already_drawn and origin is None else ""),
             showarrow=False, bgcolor=BG, bordercolor=LTF_LINE, borderwidth=1,
             borderpad=4, font=dict(color=LTF_LINE, size=11),
         )

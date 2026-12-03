@@ -604,6 +604,8 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
             "invalid": 0, "htf": cfg.scan.htf, "ltf": cfg.scan.ltf,
             "bars": bars, "recent": recent_h, "fresh": fresh}
 
+    diag["rejection_reasons"] = {}
+    watch = []
     for sym in universe:
         df, used_sym = _load(ex, sym, cfg.scan.ltf, bars)
         if df is None:
@@ -654,7 +656,11 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
                 else:
                     diag["past_skip"] += 1
                 if stt_s not in OK_STATUS:
-                    continue
+                    reason = s.meta["status_reason"]
+                    counts = diag["rejection_reasons"]
+                    counts[reason] = counts.get(reason, 0) + 1
+                    if stt_s != "EXTENDED":
+                        continue
                 up, down = zones_at(df.index.get_loc(s.ts))
                 candidates = up if s.direction == "long" else down
                 zone = candidates[0] if candidates else None
@@ -702,7 +708,15 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
                 else:
                     s.meta["mtf"] = {"ok": True, "why": "off", "htf": "—"}
 
-                found.append(s)
+                if stt_s == "EXTENDED":
+                    watch.append({"symbol": s.symbol, "side": s.direction,
+                                  "grade": s.meta["r"]["grade"], "entry": float(s.entry),
+                                  "last_close": float(df["close"].iloc[-1]),
+                                  "stop": float(s.stop), "tp1": float(s.tp1),
+                                  "tp2": float(s.tp2), "tp2_r": float(s.rr),
+                                  "reason": "WAIT: fresh pullback and confirmation required"})
+                else:
+                    found.append(s)
         except Exception:
             diag["err"] += 1
             continue
@@ -712,6 +726,13 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
     selected = best_live_per_market(ranked)
     diag["scanned_at"] = pd.Timestamp.now(tz="UTC").isoformat()
     diag["alternate_setups"] = len(ranked) - len(selected)
+    seen = {s.symbol for s in selected}
+    diag["watchlist"] = []
+    for row in sorted(watch, key=lambda row: -row["tp2_r"]):
+        if row["symbol"] not in seen:
+            seen.add(row["symbol"])
+            diag["watchlist"].append(row)
+    diag["watchlist"] = diag["watchlist"][:10]
     return selected, diag
 
 

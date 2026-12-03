@@ -731,7 +731,7 @@ def cached_setup_chart_history(exchange, preferred, proxy, symbol, tf):
 @st.cache_data(ttl=30, show_spinner=False)
 def cached_shortlist(exchange, top, min_vol, max_stop_atr,
                      risk_pct, equity, proxy, swing_only=False):
-    from strategy.shortlist import PAIRS, scan_pair, shortlist, signal_window, diagnose_pair, diagnose_candle_failure
+    from strategy.shortlist import PAIRS, scan_pair, shortlist, signal_window, diagnose_pair, diagnose_candle_failure, diagnose_pattern_conditions
 
     cfg = build_cfg(exchange, top, min_vol, "5m", 2.0, max_stop_atr, risk_pct, equity)
     ex, venue = _resolve(cfg, exchange, proxy)
@@ -742,6 +742,7 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
     swing_checked = 0
     gate_counts = {}
     candle_failure_counts = {}
+    pattern_condition_counts = {}
     pairs = (("4h", "30m"),) if swing_only else PAIRS
     timeframes = tuple(dict.fromkeys(tf for pair in pairs for tf in pair))
     for symbol in symbols:
@@ -761,6 +762,10 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
                 if gate == "CANDLE_SCORE_BELOW_60":
                     detail = diagnose_candle_failure(high, low, cfg, htf, ltf, now)
                     candle_failure_counts[detail] = candle_failure_counts.get(detail, 0) + 1
+                    if detail in ("CANDLE_DIRECTION_OK_BUT_PATTERN_NOT_CONFIRMED",
+                                  "CANDLE_STRONG_BODY_BUT_PATTERN_NOT_CONFIRMED"):
+                        for reason, count in diagnose_pattern_conditions(high, low, cfg, htf, ltf, now).items():
+                            pattern_condition_counts[reason] = pattern_condition_counts.get(reason, 0) + count
             if results:
                 candidates.extend(results)
                 step = pd.Timedelta(minutes=chart_minutes(ltf))
@@ -774,6 +779,7 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
     audit = {
         "strategy_gate_counts": gate_counts,
         "candle_failure_counts": candle_failure_counts,
+        "pattern_condition_counts": pattern_condition_counts,
         "pairs_expected": len(symbols) * len(pairs),
         "pairs_loaded": complete,
         "pairs_unavailable": len(symbols) * len(pairs) - complete,
@@ -1260,6 +1266,19 @@ if MODE == "Trade":
                                "Direction and candle geometry are diagnostic clues, not "
                                "proof that the scoring threshold is too strict. "
                                "No trading thresholds were changed.")
+                with st.expander("Pattern confirmation · exact condition checkpoints"):
+                    pattern_counts = audit.get("pattern_condition_counts", {})
+                    if pattern_counts:
+                        st.dataframe(pd.DataFrame(
+                            sorted(pattern_counts.items(), key=lambda item: -item[1]),
+                            columns=["Pattern / first failed condition", "Pairs"]),
+                            use_container_width=True, hide_index=True)
+                    else:
+                        st.caption("No direction-correct pattern failures in this scan.")
+                    st.caption("Read-only checks on the latest closed LTF candle. "
+                               "Each failed pair is assessed against all four patterns; "
+                               "counts across patterns are not unique pair counts. "
+                               "Trading thresholds and signals are unchanged.")
                 with st.expander("Full filter funnel · scan diagnostics", expanded=not rows):
                     st.dataframe(pd.DataFrame([
                         ("Expected timeframe pairs", audit["pairs_expected"]),

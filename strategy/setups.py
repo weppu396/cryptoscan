@@ -102,6 +102,9 @@ def scan_bos_retest(sym, ltf, htf_b, ind, st, zones_up, zones_dn, cfg, *, zones_
         for pend in pends:
             if t <= pend["created"]:
                 continue  # A breakout candle cannot also be its later retest.
+            if _against(bias, pend["dir"]):
+                pend["used"] = True
+                continue
             lvl = pend["level"]
             if pend["dir"] == "long":
                 touched = l[t] <= lvl + tol and h[t] >= lvl - tol

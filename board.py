@@ -225,11 +225,11 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
             for w in bd["watchlist"]:
                 rr = plan_rr(w["entry"], w["stop"], w["tp1"], w["tp2"], 0.5)
                 rows.append({"Coin": w["symbol"], "Side": w["side"], "Grade": w["grade"],
-                             "TP1 R:R": f"{rr['rr1']:.2f}R",
-                             "TP2 R:R": f"{rr['rr2']:.2f}R",
-                             "Weighted R:R": f"{rr['weighted']:.2f}R",
                              "Entry": w["entry"], "Last close": w["last_close"],
-                             "SL": w["stop"], "TP1": w["tp1"], "TP2": w["tp2"],
+                             "SL": w["stop"],
+                             "TP1": f"{w['tp1']:,.6g} ({rr['rr1']:.2f}R)",
+                             "TP2": f"{w['tp2']:,.6g} ({rr['rr2']:.2f}R)",
+                             "Weighted R:R": f"{rr['weighted']:.2f}R",
                              "Status": w["reason"]})
             st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
         else:

@@ -409,15 +409,18 @@ def _universe(ex, min_vol: int, top: int):
         tickers = ex.fetch_tickers()
     except Exception:
         tickers = {}
-    # Require an active BingX crypto perpetual, even on alternate data venues.
+    # Crypto only, with explicit gold and silver exceptions.
+    def allowed(m):
+        return is_crypto_market(m) or m.get('base') in {'XAU', 'XAG'}
+    # Require an active BingX perpetual, even on alternate data venues.
     bx = ex if ex.id == 'bingx' else get_exchange('bingx')
     bx.load_markets()
     eligible = {m.get('base') for m in bx.markets.values()
-                if is_crypto_market(m) and m.get('active') is True
+                if allowed(m) and m.get('active') is True
                 and m.get('quote') == 'USDT' and m.get('swap') and m.get('linear')}
     rows = []
     for sym, m in ex.markets.items():
-        if not is_crypto_market(m) or m.get('base') not in eligible:
+        if not allowed(m) or m.get('base') not in eligible:
             continue
         if not m.get("active", True) or m.get("quote") != "USDT":
             continue

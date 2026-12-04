@@ -313,7 +313,22 @@ def _scan_closed_pair(symbol, high, low, cfg, htf, ltf, now):
     if not all(math.isfinite(v) and v > 0 for v in (atr, h_atr)):
         return []
     candle, points = quality(low, len(low) - 1, atr, direction)
-    if points < 60:
+    # Swing continuation need not form a named single-candle pattern.
+    # Require directional close beyond the previous wick, meaningful body
+    # and at least average volume. Strategy and risk gates still apply.
+    structural_confirmation = False
+    if points < 60 and htf == "4h":
+        o, h, l, c = (float(low[k].iat[-1]) for k in ("open", "high", "low", "close"))
+        edge = float(low["high"].iat[-2] if sign == 1 else low["low"].iat[-2])
+        ratio = float(ind["vol_ratio"].iat[-1])
+        structural_confirmation = (
+            h - l >= 0.5 * atr and sign * (c - o) >= 0.3 * atr
+            and abs(c - o) >= 0.5 * (h - l)
+            and sign * (c - edge) > 0
+            and math.isfinite(ratio) and ratio >= 1.0)
+        if structural_confirmation:
+            candle = "Directional wick-break + volume (alternative confirmation)"
+    if points < 60 and not structural_confirmation:
         return []
     entry = float(low["close"].iat[-1])
     swings = find_swings(high, cfg.struct.ext_left, cfg.struct.ext_right)
@@ -460,7 +475,7 @@ def _scan_closed_pair(symbol, high, low, cfg, htf, ltf, now):
             continue
         setup.meta.update(htf=htf, ltf=ltf, status=status, status_reason=reason,
                           net_tp1=net1, net_tp2=net2, net_weighted=(net1 + net2) / 2,
-                          candle=candle, candle_score=points, confirmed_at=close_stamp)
+                          candle=candle, candle_score=points, structural_confirmation=structural_confirmation, confirmed_at=close_stamp)
         setup.reasons.insert(0, f"{htf} {bias} structure · {ltf} {candle} ({points}/100), confirmed {close_stamp:%d %b %H:%M} UTC. O {price(body['open'])} / H {price(body['high'])} / L {price(body['low'])} / C {price(body['close'])}. Volume {vol_ratio:.2f}× baseline.")
         accepted.append(setup)
     return accepted

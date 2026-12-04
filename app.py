@@ -1256,12 +1256,12 @@ if MODE == "Spot":
 
 if MODE == "Trade":
     with T["Setups"]:
-        scan_view = st.radio("Setup scan", ["Swing only (4h / 30m)", "Swing first + intraday",
+        scan_view = st.radio("Setup scan", ["Swing first + intraday",
                                            "Classic seven-strategy board"], horizontal=True)
         swing_only = scan_view == "Swing only (4h / 30m)"
         if scan_view == "Classic seven-strategy board":
             st.caption("Classic intraday board. Standard targets can repeat across trades. "
-                       "Choose Swing only for 4h / 30m setups with structural targets.")
+                       "Choose Swing first + intraday for structural swing and intraday targets.")
             board.render(cached_scan, build_cfg, _resolve, _load, _norm, order_card,
                          notify, exch, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
                          equity, recent, proxy.strip() or None, relax, need_smc,

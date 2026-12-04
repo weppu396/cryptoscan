@@ -11,7 +11,6 @@ import streamlit.components.v1 as components
 def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs):
     import plotly.utils
     spec = json.dumps(fig.to_plotly_json(), cls=plotly.utils.PlotlyJSONEncoder)
-    ident = "chart_" + uuid.uuid4().hex
     height = int(fig.layout.height or 640) + 10
     config = dict(config or {})
     config.setdefault("responsive", True)
@@ -24,7 +23,8 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     config["modeBarButtonsToRemove"] = sorted(removed)
     config["modeBarButtons"] = [[button for button in group if button not in ("lasso2d", "select2d")] for group in config.get("modeBarButtons", [])] if config.get("modeBarButtons") else config.get("modeBarButtons")
     parts = str(fig.layout.uirevision or "").split("|")
-    ray_key = "cryptoscan:rays:" + parts[1] if len(parts) > 1 else None
+    ray_key = "cryptoscan:rays:" + str(key or fig.layout.uirevision or "chart")
+    view_key = "cryptoscan:view:" + str(key or fig.layout.uirevision or "chart")
     html = """<!doctype html><html><head><meta charset="utf-8">
     <style>html,body{margin:0;background:#0f1116;overflow:hidden}
     #root{width:100%;height:100%;position:relative}
@@ -47,14 +47,28 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     <div id="time-hit" class="axis-hit" aria-label="Drag to scale time"></div><div id="cross-h"></div><div id="cross-v"></div><div id="cross-price"></div></div>
     <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
     <script>
-    const data=__DATA__, cfg=__CONFIG__;
+    const data=__DATA__, cfg=__CONFIG__, viewKey=__VIEW_KEY__;
     const plot=document.getElementById('plot'), price=document.getElementById('price-hit'),
           time=document.getElementById('time-hit');
     const root=document.getElementById('root');
     const crossH=document.getElementById('cross-h'),crossV=document.getElementById('cross-v'),crossPrice=document.getElementById('cross-price');
     if(!window.Plotly){root.innerHTML='<p style="color:#ffb4b4">Chart library could not load. Check internet connection.</p>';}
     else {
-      const initial=JSON.parse(JSON.stringify(data.layout));
+      // Restore user-controlled axis ranges when Streamlit replaces the iframe.
+      try {
+        const saved=JSON.parse(sessionStorage.getItem(viewKey)||'null');
+        if(saved) for(const [axis,range] of [['xaxis',saved.x],['yaxis',saved.y]]){
+          if(Array.isArray(range)&&range.length===2)
+            data.layout[axis]=Object.assign({},data.layout[axis]||{},
+              {range:range,autorange:false});
+        }
+      }catch(e){}
+      function saveView(){
+        const f=plot._fullLayout;
+        if(!f||!f.xaxis||!f.yaxis)return;
+        const v={x:f.xaxis.range.slice(),y:f.yaxis.range.slice()};
+        try{sessionStorage.setItem(viewKey,JSON.stringify(v));}catch(e){}
+      }
       const numeric=v=>v instanceof Date?v.getTime():typeof v==='number'?v:Date.parse(v);
       const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
       function zones(){
@@ -146,11 +160,11 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
       }
       Plotly.newPlot(plot,data.data,data.layout,cfg).then(()=>{
         zones();attach(price,'yaxis');attach(time,'xaxis');crosshair();drawRays();
-        plot.on('plotly_relayout',()=>{zones();drawRays();});
+        plot.on('plotly_relayout',()=>{saveView();zones();drawRays();});
         plot.on('plotly_afterplot',drawRays);
         window.addEventListener('resize',()=>Plotly.Plots.resize(plot).then(()=>{zones();drawRays();}));
       });
     }
     </script></body></html>"""
-    html = html.replace("__DATA__", spec.replace("</", "<\\/")).replace("__CONFIG__", json.dumps(config)).replace("__RAY_KEY__", json.dumps(ray_key))
+    html = html.replace("__DATA__", spec.replace("</", "<\\/")).replace("__CONFIG__", json.dumps(config)).replace("__RAY_KEY__", json.dumps(ray_key)).replace("__VIEW_KEY__", json.dumps(view_key))
     components.html(html, height=height, scrolling=False)

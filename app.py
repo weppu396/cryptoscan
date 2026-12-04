@@ -66,7 +66,7 @@ def _auth_on() -> bool:
 AUTH_ON = _auth_on()
 USER = auth.gate() if AUTH_ON else "local"
 
-from data import CANDIDATES, build_universe, load, probe_exchanges, resolve_exchange
+from data import CANDIDATES, build_universe, load, probe_exchanges, resolve_exchange, is_crypto_market, get_exchange
 from core.indicators import compute_all
 from core.levels import zones_by_bar
 from core.mtf import aligned, htf_for, structure_bias
@@ -409,8 +409,16 @@ def _universe(ex, min_vol: int, top: int):
         tickers = ex.fetch_tickers()
     except Exception:
         tickers = {}
+    # Require an active BingX crypto perpetual, even on alternate data venues.
+    bx = ex if ex.id == 'bingx' else get_exchange('bingx')
+    bx.load_markets()
+    eligible = {m.get('base') for m in bx.markets.values()
+                if is_crypto_market(m) and m.get('active') is True
+                and m.get('quote') == 'USDT' and m.get('swap') and m.get('linear')}
     rows = []
     for sym, m in ex.markets.items():
+        if not is_crypto_market(m) or m.get('base') not in eligible:
+            continue
         if not m.get("active", True) or m.get("quote") != "USDT":
             continue
         if not (m.get("swap") or m.get("spot")):
@@ -426,7 +434,7 @@ def _universe(ex, min_vol: int, top: int):
             qv = 0.0
         rows.append((sym, qv, bool(m.get("swap") or m.get("contract"))))
     perps = [r for r in rows if r[2]]
-    pool = perps if len(perps) >= 10 else rows
+    pool = perps
     floor = min_vol
     filtered = [r for r in pool if r[1] >= floor]
     # Do not silently dilute the liquidity floor to fill the quota.

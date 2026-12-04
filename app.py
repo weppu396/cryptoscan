@@ -619,6 +619,10 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
 
     diag["rejection_reasons"] = {}
     diag["rejection_details"] = []
+    diag["fresh_raw"] = 0
+    diag["fresh_kept"] = 0
+    diag["stale_markets"] = 0
+    diag["scan_errors"] = []
     watch = []
     for sym in universe:
         df, used_sym = _load(ex, sym, cfg.scan.ltf, bars)
@@ -632,6 +636,11 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
             diag["err"] += 1
             continue
         diag["loaded"] += 1
+        latest = pd.Timestamp(df.index[-1])
+        latest = latest.tz_localize("UTC") if latest.tzinfo is None else latest
+        if pd.Timestamp.now(tz="UTC") - latest > pd.Timedelta(minutes=2 * chart_minutes(cfg.scan.ltf)):
+            diag["stale_markets"] += 1
+            continue
         try:
             ind = compute_all(df, cfg)
             stt = build_structure(df, cfg.structure)
@@ -642,10 +651,13 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
             zones_at = zones_by_bar(df, sw, ind["atr"], cfg.structure)
             raw = scan_seven(used_sym, df, hb, ind, stt, [], [], cfg, recent=max(3, fresh + 1), zones_at=zones_at)
             diag["raw"] += len(raw)
+            live_cut = df.index[max(0, len(df) - 3)]
+            diag["fresh_raw"] += sum(s.ts >= live_cut for s in raw)
             kept = filter_setups(raw, ind, [], [], cfg, zones_at=zones_at)
             if long_only:
                 kept = [s for s in kept if s.direction == "long"]
             diag["kept"] += len(kept)
+            diag["fresh_kept"] += sum(s.ts >= live_cut for s in kept)
             if kept:
                 cut = df.index[max(0, len(df) - 1 - fresh)]
                 fresh_kept = [s for s in kept if s.ts >= cut]
@@ -654,15 +666,13 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
             atr_now = _last(ind, "atr", default=0.0)
             for s in kept:
                 s.meta["status"], s.meta["status_reason"] = assess_opportunity(
-                    s, df, max_age_bars=fresh,
+                    s, df, max_age_bars=min(fresh, 2),
                     timeframe_seconds=chart_minutes(cfg.scan.ltf) * 60)
                 s.meta["htf"] = cfg.scan.htf
                 s.meta["ltf"] = cfg.scan.ltf
                 stt_s = s.meta["status"]
-                if stt_s == "ACTIONABLE":
-                    diag["actionable"] += 1
-                elif stt_s == "BETTER_PRICE":
-                    diag["better"] += 1
+                if stt_s in OK_STATUS:
+                    pass
                 elif stt_s == "EXTENDED":
                     diag["extended"] += 1
                 elif stt_s == "INVALID":
@@ -735,7 +745,12 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
                                   "reason": "WAIT: fresh pullback and confirmation required"})
                 else:
                     found.append(s)
-        except Exception:
+                    if stt_s == "ACTIONABLE":
+                        diag["actionable"] += 1
+                    elif stt_s == "BETTER_PRICE":
+                        diag["better"] += 1
+        except Exception as exc:
+            diag["scan_errors"].append({"market": sym, "error": type(exc).__name__ + ": " + str(exc)})
             diag["err"] += 1
             continue
 

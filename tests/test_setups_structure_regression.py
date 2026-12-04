@@ -29,6 +29,12 @@ setup = SimpleNamespace(
           "positives": [], "negatives": []}},
 )
 st.session_state["board"] = [setup, setup]
+st.session_state["board_diag"] = {
+    "scanned_at": pd.Timestamp.now(tz="UTC").isoformat(),
+    "ltf": "5m", "venue": "test", "universe": 25, "loaded": 0,
+    "err": 0, "raw": 0, "kept": 0, "stale": 0, "below_grade": 0,
+    "mtf_skip": 0, "vol_skip": 0, "no_anchor": 0,
+}
 candles = pd.DataFrame({"close": [100, 101, 102]})
 with (
     patch.object(board, "_auto_pair", return_value=("30m", "5m", {})),

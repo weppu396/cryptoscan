@@ -38,6 +38,7 @@ def scan(*args):
         "venue": "okx", "universe": 10, "loaded": 10, "err": 0,
         "raw": 3, "kept": 3, "stale": 0, "actionable": 0, "better": 3,
         "below_grade": 0, "mtf_skip": 0, "vol_skip": 0, "no_anchor": 0,
+        "scanned_at": pd.Timestamp.now(tz="UTC").isoformat(), "ltf": "5m",
     })
 
 board.render(scan, lambda *args: None, lambda *args: (None, "okx"),
@@ -48,7 +49,7 @@ board.render(scan, lambda *args: None, lambda *args: (None, "okx"),
 """).run()
     app.button[0].click().run()
     assert not app.exception
-    assert list(app.dataframe[0].value["symbol"]) == ["TAO/USDT:USDT", "ICP/USDT:USDT"]
+    assert list(next(frame.value for frame in app.dataframe if "symbol" in frame.value.columns)["symbol"]) == ["TAO/USDT:USDT", "ICP/USDT:USDT"]
     assert len([item for item in app.expander if "TAO/USDT:USDT" in item.label]) == 1
     next(button for button in app.button if button.key and "TAO/USDT:USDT" in button.key and button.key.endswith(":alert")).click().run()
     app.run()

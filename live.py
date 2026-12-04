@@ -9,6 +9,12 @@ its state.
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
+from pathlib import Path
+import json
+from plotly.utils import PlotlyJSONEncoder
+
+_live_chart = components.declare_component('persistent_live_chart', path=str(Path(__file__).parent / 'live_chart_component'))
 
 MAX_POINTS = 240
 WINDOW = 90
@@ -184,7 +190,7 @@ def _body(ex, sym, side, flag, chart_type="ticks"):
     if px:
         tape.append((now, px))
     del tape[:-MAX_POINTS]
-    if len(tape) < 2:
+    if not tape:
         st.caption(f"live tape · waiting for ticks · {now:%H:%M:%S} UTC")
         return
     cutoff = now - pd.Timedelta(seconds=WINDOW)
@@ -198,23 +204,25 @@ def _body(ex, sym, side, flag, chart_type="ticks"):
         if trade_bars is not None and not trade_bars.empty:
             exchange_bars = trade_bars
     fig = _figure(view, side, chart_type, exchange_bars)
-    if chart_type == "candles":
-        import axis_drag_chart
-        axis_drag_chart.plotly_chart(fig, use_container_width=True,
-                                    config={"scrollZoom": True, "displaylogo": False})
-    else:
-        st.plotly_chart(fig, use_container_width=True,
-                        config={"scrollZoom": True, "displaylogo": False})
+    if fig is None:
+        return
+    market_key = f"{getattr(ex, 'id', 'exchange')}:{sym}"
+    fig.update_layout(uirevision=market_key, xaxis_autorange=False, yaxis_autorange=False)
+    _live_chart(spec=json.dumps(fig.to_plotly_json(), cls=PlotlyJSONEncoder),
+                config={"scrollZoom": True, "displaylogo": False, "responsive": True},
+                ray_key="cryptoscan:rays:" + sym,
+                height=int(fig.layout.height or 300) + 10,
+                key=f"persistent-live:{flag}:{market_key}:{chart_type}")
     source = ("exchange OHLC" if exchange_bars is not None and trade_bars is None
               else "exchange trades OHLC" if trade_bars is not None
               else "sampled ticker (flat 1s bars possible)")
     st.caption(f"{source} · live {'1s candles' if chart_type == 'candles' else '1s tape'} · {view[-1][1]:,.6g} · {chg:+.3f}% over {WINDOW}s · "
-               f"{len(view)} ticker samples · {now:%H:%M:%S} UTC · REST polled, "
+               f"{len(view)} ticker samples · {now:%H:%M:%S} UTC · REST polled every 5s, "
                f"not a websocket. Display only.")
 
 
 def render(ex, sym, side="long", flag="live_seeded", chart_type="ticks"):
     if hasattr(st, "fragment"):
-        st.fragment(run_every="1s")(_body)(ex, sym, side, flag, chart_type)
+        st.fragment(run_every="5s")(_body)(ex, sym, side, flag, chart_type)
     else:
         _body(ex, sym, side, flag, chart_type)

@@ -33,7 +33,7 @@ FALLBACK_MAJORS = [
 ]
 
 CANDIDATES = [
-    "okx", "binanceus", "binance_vision", "binance", "binanceusdm",
+    "bingx", "okx", "binanceus", "binance_vision", "binance", "binanceusdm",
     "mexc", "kucoinfutures", "gateio", "bitget", "bybit", "htx",
 ]
 
@@ -47,7 +47,7 @@ ROUTES = {
 DEFAULT_TYPE = {
     "binance": "spot", "binance_vision": "spot", "binanceus": "spot",
     "binanceusdm": "future", "bybit": "swap", "okx": "swap",
-    "bitget": "swap", "gateio": "swap", "kucoinfutures": "swap",
+    "bingx": "swap", "bitget": "swap", "gateio": "swap", "kucoinfutures": "swap",
     "mexc": "swap", "htx": "swap",
 }
 

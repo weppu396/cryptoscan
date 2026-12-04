@@ -115,7 +115,33 @@ def scan_seven(sym, df, hb, ind, st, zu, zd, cfg, recent=3, *, zones_at=None, ex
                             key=lambda p: sign * (p - s.entry))
         if htf_pivots:
             levels = sorted(set(levels).union(float(p[1]) for p in htf_pivots if p[0] <= s.ts and p[2] == ("H" if sign == 1 else "L") and sign*(p[1]-s.entry)>0), key=lambda p: sign*(p-s.entry))
-        if not levels or sign * (levels[0] - s.entry) / risk < 1.5:
+        # Classic board only: distinguish already-cleared historical pivots
+        # from unbroken obstacles. Never skip an intact obstacle to inflate R.
+        if diagnostics is not None:
+            active = set()
+            for p in swings:
+                k = p["confirmed_at"]
+                price = float(p["price"])
+                if k > i or p["idx"] < i - cfg.structure.zone_lookback or p["type"] != ("H" if sign == 1 else "L"):
+                    continue
+                if sign*(price-s.entry) <= 0:
+                    continue
+                closes = close.iloc[k:i+1]
+                if not (sign*(closes-price)>0).any():
+                    active.add(price)
+            # HTF levels also remain obstacles unless a later closed LTF bar
+            # has decisively crossed them; do not infer clearance outside history.
+            for stamp, price, kind in htf_pivots:
+                if stamp > s.ts or kind != ("H" if sign == 1 else "L") or sign*(price-s.entry)<=0:
+                    continue
+                if stamp < df.index[0] or not (sign*(close.loc[stamp:s.ts]-price)>0).any():
+                    active.add(float(price))
+            count("Cleared historical pivot levels removed") if len(active)<len(levels) else None
+            levels = sorted(active,key=lambda p: sign*(p-s.entry))
+        if not levels:
+            count("No remaining structural target")
+            continue
+        if sign * (levels[0] - s.entry) / risk < 1.5:
             count("No structural TP1 at 1.5R before nearest obstacle")
             continue
         tp1 = levels[0]

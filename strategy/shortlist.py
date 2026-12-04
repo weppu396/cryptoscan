@@ -53,8 +53,8 @@ def _net_rr(setup, cfg, target):
 
 
 def signal_window(htf, ltf):
-    """Swing entries can remain eligible for three trigger candles."""
-    bars = 3 if htf == "4h" else 2
+    """Swing signals may be revalidated for eight closed 30m candles."""
+    bars = 8 if htf == "4h" else 2
     return bars * pd.Timedelta(minutes=chart_minutes(ltf))
 
 
@@ -379,7 +379,7 @@ def _scan_closed_pair(symbol, high, low, cfg, htf, ltf, now):
                                   volume_status=("UNAVAILABLE" if None in ratios else
                                                  "PASS" if ratios[0] >= 1.0 and ratios[1] >= 1.0 else "FAIL"))
             setup.meta["retest_verified"] = bool(breakout is not None and breakout < ts and
-                                                  sign * (entry - setup.meta["bos_level"]) > 0 and points >= 60)
+                                                  sign * (entry - setup.meta["bos_level"]) > 0 and (points >= 60 or structural_confirmation))
             setup.meta["evidence_confirmed"] = bool(setup.meta.get("htf_bos_level") is not None
                 and setup.meta.get("zone_low") is not None and setup.meta.get("volume_status") == "PASS"
                 and setup.meta["retest_verified"])
@@ -439,10 +439,11 @@ def _scan_closed_pair(symbol, high, low, cfg, htf, ltf, now):
         from strategy.multistrategy import scan_seven
         history = pd.Series(structure.state[Layer.EXTERNAL.value], index=high.index + h_step)
         aligned = history.reindex(low.index + l_step, method="ffill").fillna("unclear")
-        allowed = {"Trend Pullback", "EMA Reclaim", "Liquidity Sweep"}
+        allowed = {"Trend Pullback", "EMA Reclaim", "Liquidity Sweep",
+                   "Momentum Breakout", "Volatility Squeeze"}
         for candidate in scan_seven(symbol, low, aligned, ind,
                                     build_structure(low, cfg.structure), [], [], cfg, recent=1, extra_targets=swing_targets):
-            if candidate.ts != ts or candidate.direction != direction or candidate.pattern not in allowed:
+            if candidate.ts != ts or candidate.direction != direction or candidate.meta.get("strategy", candidate.pattern) not in allowed:
                 continue
             # Keep the nearest structural obstacle as TP1. A farther confirmed
             # HTF pivot may supply TP2; never invent a target.
@@ -458,7 +459,7 @@ def _scan_closed_pair(symbol, high, low, cfg, htf, ltf, now):
                 continue
             candidate.tp1, candidate.tp2 = levels[0], target
             candidate.rr = candidate.rr2
-            candidate.meta.update(strategy=candidate.pattern,
+            candidate.meta.update(strategy=candidate.meta.get("strategy", candidate.pattern),
                                   target_basis="confirmed HTF/LTF swing levels",
                                   evidence_confirmed=False)
             candidate.reasons.append("Swing research candidate: verify structure, zone and volume manually.")

@@ -35,7 +35,7 @@ def _candidate(sym, df, ind, cfg, i, direction, pattern, reason, *, stop=None, q
                  {'candle_q': quality, 'strategy': pattern, 'confirmation': reason})
 
 
-def scan_seven(sym, df, hb, ind, st, zu, zd, cfg, recent=3, *, zones_at=None):
+def scan_seven(sym, df, hb, ind, st, zu, zd, cfg, recent=3, *, zones_at=None, extra_targets=()):
     """Return deduplicated candidates for the latest `recent` closed bars."""
     if df is None or len(df) < 220:
         return []
@@ -102,6 +102,11 @@ def scan_seven(sym, df, hb, ind, st, zu, zd, cfg, recent=3, *, zones_at=None):
                          and p['type'] == ('H' if sign == 1 else 'L')
                          and sign * (float(p['price']) - s.entry) > 0},
                         key=lambda p: sign * (p - s.entry))
+        # Extra targets are supplied only for a single closed signal bar.
+        if recent == 1 and i == len(df) - 1:
+            levels = sorted(set(levels).union(float(p) for p in extra_targets
+                            if np.isfinite(p) and sign * (p - s.entry) > 0),
+                            key=lambda p: sign * (p - s.entry))
         if not levels or sign * (levels[0] - s.entry) / risk < 1.5:
             continue
         tp1 = levels[0]

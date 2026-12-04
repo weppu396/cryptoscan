@@ -355,13 +355,18 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
                    f"{bd['vol_skip']} · no anchor {bd['no_anchor']} · scan "
                    f"{bd.get('ltf', '5m')} · HTF {bd.get('htf', '1h')} · "
                    f"freshness {bd.get('recent', 12)}h")
+        if "fresh_raw" in bd:
+            st.caption(f"Latest 3 closed candles: {bd['fresh_raw']} structural signals · "
+                       f"{bd['fresh_kept']} passed risk filters · {len(board)} actionable markets. "
+                       f"Historical signals are audit-only. Stale markets: {bd['stale_markets']}.")
+            if bd.get("scan_errors"):
+                with st.expander("Market scan errors"):
+                    st.dataframe(pd.DataFrame(bd["scan_errors"]), hide_index=True)
         if bd["universe"] < b_top:
             st.info(f"{bd['universe']} of {b_top} requested markets qualify at "
                     f"the selected ${min_vol/1e6:g}M volume floor and listing filters.")
         if bd["loaded"] and not bd["raw"]:
-            st.warning("Candles loaded but no break-of-structure in the window. "
-                       "Raise freshness to 48h, keep Relax on, or widen the "
-                       "universe.")
+            st.info("No structurally eligible signals in this scan. Wait for a new closed-candle confirmation; do not relax risk gates to force entries.")
         if bd["loaded"] and bd["err"] >= bd["loaded"]:
             st.warning("Most symbols failed — rate limiting. Lower universe size "
                        "or choose a venue manually.")

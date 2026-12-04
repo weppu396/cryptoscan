@@ -1,0 +1,156 @@
+<!doctype html><html><head><meta charset="utf-8">
+    <style>html,body{margin:0;background:#0f1116;overflow:hidden}
+    #root{width:100%;height:100%;position:relative}
+    #plot{width:100%;height:100%}
+    .axis-hit{position:absolute;z-index:12;background:transparent;touch-action:none;cursor:ns-resize}
+    #time-hit{cursor:ew-resize}
+    /* Hide Plotly selection buttons even if its modebar ignores config. */
+    .modebar-btn[data-title*="Lasso"],.modebar-btn[data-title*="lasso"],
+    .modebar-btn[data-title*="Box Select"],.modebar-btn[data-title*="Box select"],
+    .modebar-btn[data-title*="Select Data"]{display:none!important}
+    #cross-h,#cross-v{position:absolute;z-index:9;pointer-events:none;display:none}
+    #cross-h{height:0;border-top:1px dashed rgba(220,230,245,.65)}
+    #cross-v{width:0;border-left:1px dashed rgba(220,230,245,.45)}
+    #cross-price{position:absolute;z-index:13;pointer-events:none;display:none;background:#29384b;color:#fff;font:12px sans-serif;padding:4px 5px;border-radius:3px;white-space:nowrap;transform:translateY(-50%)}
+    #ray-tools{position:absolute;top:2px;left:8px;z-index:20;display:flex;gap:4px}
+    #ray-tools button{background:#252b38;color:#e4d5ff;border:1px solid #69528d;border-radius:4px;padding:4px 8px;cursor:pointer}
+    #ray-layer{position:absolute;inset:0;width:100%;height:100%;z-index:10;pointer-events:none}
+    </style></head><body><div id="root"><div id="plot"></div><svg id="ray-layer"></svg><div id="ray-tools"><button id="ray-add">↦ Ray</button><button id="ray-edit">Adjust</button><button id="ray-delete">Delete selected</button></div>
+    <div id="price-hit" class="axis-hit" aria-label="Drag to scale price"></div>
+    <div id="time-hit" class="axis-hit" aria-label="Drag to scale time"></div><div id="cross-h"></div><div id="cross-v"></div><div id="cross-price"></div></div>
+    <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+    <script>
+    let data, cfg; let initialized=false, pending=null;
+    const send=(type,extra={})=>window.parent.postMessage({isStreamlitMessage:true,type,...extra},"*");
+    function start(args){data=JSON.parse(args.spec);cfg=args.config; const __RAY_KEY__=args.ray_key;
+    const plot=document.getElementById('plot'), price=document.getElementById('price-hit'),
+          time=document.getElementById('time-hit');
+    const root=document.getElementById('root');
+    const crossH=document.getElementById('cross-h'),crossV=document.getElementById('cross-v'),crossPrice=document.getElementById('cross-price');
+    if(!window.Plotly){root.innerHTML='<p style="color:#ffb4b4">Chart library could not load. Check internet connection.</p>';}
+    else {
+      const initial=JSON.parse(JSON.stringify(data.layout));
+      const numeric=v=>v instanceof Date?v.getTime():typeof v==='number'?v:Date.parse(v);
+      const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+      function zones(){
+        const full=plot._fullLayout;if(!full)return;
+        const x=full.xaxis,y=full.yaxis;
+        const plotLeft=x._offset,plotTop=y._offset,plotW=x._length,plotH=y._length;
+        // Price axis is immediately to the right of the candle domain, not the VP gutter.
+        const right=clamp(plotLeft+plotW,0,root.clientWidth-2);
+        price.style.left=right+'px';price.style.top=plotTop+'px';
+        price.style.width=Math.max(25,Math.min(68,root.clientWidth-right))+'px';
+        price.style.height=plotH+'px';
+        time.style.left=plotLeft+'px';time.style.top=(plotTop+plotH)+'px';
+        time.style.width=plotW+'px';
+        time.style.height=Math.max(20,Math.min(36,root.clientHeight-(plotTop+plotH)))+'px';
+      }
+      const rayKey=__RAY_KEY__, svg=document.getElementById('ray-layer');
+      let rays=[], selected=-1, mode='', moving=false;
+      function loadRays(){if(rayKey)try{const v=JSON.parse(localStorage.getItem(rayKey)||'[]');if(Array.isArray(v))rays=v.filter(r=>Number.isFinite(r.t)&&Number.isFinite(r.p)).slice(-100)}catch(e){}}
+      function saveRays(){if(rayKey)try{localStorage.setItem(rayKey,JSON.stringify(rays))}catch(e){}}
+      function setMode(m){mode=m;svg.style.pointerEvents=m?'auto':'none';svg.style.cursor=m==='add'?'crosshair':'ns-resize';
+        document.getElementById('ray-add').style.background=m==='add'?'#7543ad':'';
+        document.getElementById('ray-edit').style.background=m==='edit'?'#7543ad':'';}
+      function point(e){const f=plot._fullLayout,b=svg.getBoundingClientRect(),x=f.xaxis,y=f.yaxis;
+        const px=e.clientX-b.left-x._offset,py=e.clientY-b.top-y._offset;
+        if(px<0||px>x._length||py<0||py>y._length)return null;
+        return {t:x.p2l(px),p:y.p2l(py),px,py};}
+      function drawRays(){const f=plot._fullLayout;if(!f)return;const x=f.xaxis,y=f.yaxis;svg.replaceChildren();
+        rays.forEach((r,i)=>{const a=x.l2p(r.t),b=y.l2p(r.p);
+          if(a>x._length||b<0||b>y._length)return;
+          const line=document.createElementNS('http://www.w3.org/2000/svg','line');
+          for(const [k,v] of Object.entries({x1:x._offset+Math.max(0,a),x2:x._offset+x._length,y1:y._offset+b,y2:y._offset+b,stroke:'#a855f7','stroke-width':i===selected?3:1.7}))line.setAttribute(k,v);
+          svg.appendChild(line);});}
+      document.getElementById('ray-add').onclick=()=>setMode(mode==='add'?'':'add');
+      document.getElementById('ray-edit').onclick=()=>setMode(mode==='edit'?'':'edit');
+      document.getElementById('ray-delete').onclick=()=>{if(selected>=0){rays.splice(selected,1);selected=-1;saveRays();drawRays();}else setMode('edit');};
+      svg.addEventListener('pointerdown',e=>{if(!mode)return;const q=point(e);if(!q)return;e.preventDefault();
+        if(mode==='add'){if(!Number.isFinite(q.t)||!Number.isFinite(q.p))return;if(rays.length>=100)rays.shift();rays.push({t:q.t,p:q.p});selected=rays.length-1;saveRays();drawRays();setMode('');}
+        else{const x=plot._fullLayout.xaxis,y=plot._fullLayout.yaxis;let dist=12;selected=-1;
+          rays.forEach((r,i)=>{const d=Math.abs(y.l2p(r.p)-q.py);if(q.px>=x.l2p(r.t)-8&&d<dist){selected=i;dist=d;}});
+          moving=selected>=0;if(moving)svg.setPointerCapture(e.pointerId);drawRays();}});
+      svg.addEventListener('pointermove',e=>{if(!moving)return;const q=point(e);if(q&&selected>=0){rays[selected].p=q.p;saveRays();drawRays();}});
+      for(const ev of ['pointerup','pointercancel','lostpointercapture'])svg.addEventListener(ev,()=>{moving=false;});
+      window.addEventListener('storage',e=>{if(rayKey&&e.key===rayKey){loadRays();selected=-1;drawRays();}});
+      loadRays();
+      function crosshair(){
+        const hide=()=>{for(const el of [crossH,crossV,crossPrice])el.style.display='none'};
+        plot.addEventListener('pointermove',e=>{
+          const full=plot._fullLayout;if(!full||!full.xaxis||!full.yaxis)return hide();
+          const bounds=plot.getBoundingClientRect(), px=e.clientX-bounds.left, py=e.clientY-bounds.top;
+          const x=full.xaxis,y=full.yaxis;
+          if(px<x._offset||px>x._offset+x._length||py<y._offset||py>y._offset+y._length)return hide();
+          const priceValue=y.p2l(py-y._offset);
+          if(!Number.isFinite(priceValue))return hide();
+          const decimals=priceValue>=100?2:priceValue>=1?4:6;
+          crossH.style.cssText=`display:block;left:${x._offset}px;top:${py}px;width:${x._length}px`;
+          crossV.style.cssText=`display:block;left:${px}px;top:${y._offset}px;height:${y._length}px`;
+          crossPrice.textContent=priceValue.toFixed(decimals);
+          crossPrice.style.cssText=`display:block;left:${x._offset+x._length+2}px;top:${py}px`;
+        });
+        plot.addEventListener('pointerleave',hide);
+      }
+      function attach(el,axis){
+        let state=null;
+        el.addEventListener('pointerdown',e=>{
+          if(e.button!==0&&e.pointerType==='mouse')return;
+          const ax=plot._fullLayout[axis], r=ax.range;
+          if(!r||r.length!==2)return;
+          state={start:axis==='xaxis'?e.clientX:e.clientY,
+                 lo:axis==='xaxis'?numeric(r[0]):Number(r[0]),
+                 hi:axis==='xaxis'?numeric(r[1]):Number(r[1]),
+                 length:ax._length, id:e.pointerId};
+          el.setPointerCapture(e.pointerId);e.preventDefault();e.stopPropagation();
+        });
+        el.addEventListener('pointermove',e=>{
+          if(!state||e.pointerId!==state.id)return;
+          const pos=axis==='xaxis'?e.clientX:e.clientY;
+          const delta=(pos-state.start)/Math.max(1,state.length);
+          // Moving across the axis changes its range, not its center.
+          const factor=Math.exp(clamp(delta*(axis==='xaxis'?-2.5:2.5),-2.8,2.8));
+          const center=(state.lo+state.hi)/2;
+          const half=(state.hi-state.lo)/2*factor;
+          const convert=axis==='xaxis'?v=>new Date(v).toISOString():v=>v;
+          Plotly.relayout(plot,{[axis+'.range']:[convert(center-half),convert(center+half)],
+                               [axis+'.autorange']:false});
+          e.preventDefault();e.stopPropagation();
+        });
+        for(const ev of ['pointerup','pointercancel','lostpointercapture'])
+          el.addEventListener(ev,()=>{state=null});
+      }
+      Plotly.newPlot(plot,data.data,data.layout,cfg).then(()=>{
+        zones();attach(price,'yaxis');attach(time,'xaxis');crosshair();drawRays();if(pending){const p=pending;pending=null;refresh(p);}
+        plot.on('plotly_relayout',()=>{zones();drawRays();});
+        plot.on('plotly_afterplot',drawRays);
+        window.addEventListener('resize',()=>Plotly.Plots.resize(plot).then(()=>{zones();drawRays();}));
+      });
+    }
+    }
+    async function refresh(args){
+      const gd=document.getElementById('plot');
+      const next=JSON.parse(args.spec);
+      if(!gd.data){pending=args;return;}
+      const old=gd.data[0], incoming=next.data[0];
+      if(!old||!incoming||old.type!==incoming.type)return;
+      const fields=old.type==='candlestick'?['open','high','low','close']:['y'];
+      const times=Array.from(old.x||[]), values=Object.fromEntries(fields.map(k=>[k,Array.from(old[k]||[])]));
+      const index=new Map(times.map((t,i)=>[new Date(t).getTime(),i]));
+      for(let j=0;j<incoming.x.length;j++){
+        const t=incoming.x[j], ms=new Date(t).getTime();let i=index.get(ms);
+        if(i===undefined){if(times.length&&ms<new Date(times[times.length-1]).getTime())continue;i=times.length;times.push(t);index.set(ms,i);}
+        for(const k of fields)values[k][i]=incoming[k][j];
+      }
+      const update={x:[times]};for(const k of fields)update[k]=[values[k]];
+      await Plotly.restyle(gd,update,[0]);
+      if(gd.data.length>1&&next.data.length>1&&gd.data[1].type==='scatter'){
+        await Plotly.restyle(gd,{x:[next.data[1].x],y:[next.data[1].y],'marker.color':[next.data[1].marker.color]},[1]);
+      }
+    }
+    window.addEventListener('message',e=>{
+      if(e.source!==window.parent||e.data?.type!=='streamlit:render')return;
+      const args=e.data.args;send('streamlit:setFrameHeight',{height:args.height});
+      if(!initialized){initialized=true;start(args);}else refresh(args);
+    });
+    send('streamlit:componentReady',{apiVersion:1});
+    </script></body></html>

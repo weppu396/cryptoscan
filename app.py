@@ -412,15 +412,10 @@ def _universe(ex, min_vol: int, top: int):
     # Crypto only, with explicit gold and silver exceptions.
     def allowed(m):
         return is_crypto_market(m) or m.get('base') in {'XAU', 'XAG'}
-    # Require an active BingX perpetual, even on alternate data venues.
-    bx = ex if ex.id == 'bingx' else get_exchange('bingx')
-    bx.load_markets()
-    eligible = {m.get('base') for m in bx.markets.values()
-                if allowed(m) and m.get('active') is True
-                and m.get('quote') == 'USDT' and m.get('swap') and m.get('linear')}
+    # Scan the selected data venue independently; execution listing is checked manually.
     rows = []
     for sym, m in ex.markets.items():
-        if not allowed(m) or m.get('base') not in eligible:
+        if not allowed(m):
             continue
         if not m.get("active", True) or m.get("quote") != "USDT":
             continue
@@ -1035,7 +1030,7 @@ with st.sidebar:
     ltf = st.selectbox("Timeframe", ["3m", "5m"], index=1)
     st.caption(f"scan {cap_ltf(ltf)} · bias { {'3m': '30m', '5m': '1h'}[ltf]} · "
                f"{_scan_bars(cap_ltf(ltf))} bars · trigger never slower than 5m")
-    st.caption("Universe size is a maximum; only BingX-listed crypto perpetuals (plus XAU/XAG) meeting the selected 24h volume floor qualify.")
+    st.caption("Universe size is a maximum; only crypto perpetuals (plus XAU/XAG) meeting the selected 24h volume floor qualify. Verify execution venue listing manually.")
     top = st.slider("High-liquidity coins to scan", 10, 100, 100, step=10)
     min_vol = st.select_slider("Min 24h volume",
                                [1e6, 3e6, 5e6, 10e6, 30e6, 50e6, 100e6, 250e6], value=5e6,

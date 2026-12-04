@@ -497,6 +497,10 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
         st.caption("READY is a rules-based check, not a win probability. Rescan before execution; prices can move.")
         st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
 
+    if not scan_fresh:
+        st.info("Previous candidates are hidden until the next fresh scan.")
+        return
+
     st.subheader("Ready candidates — verify before execution")
     if not board:
         st.info("No actionable candidates in this scan.")

@@ -385,8 +385,12 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
             else:
                 st.caption("No opportunity-gate rejections recorded.")
         if bd.get("rejection_details"):
-            with st.expander("Signal audit — timestamps and levels"):
+            with st.expander("Current signal rejections — timestamps and levels"):
                 st.dataframe(pd.DataFrame(bd["rejection_details"]), hide_index=True, use_container_width=True)
+        if bd.get("historical_details"):
+            with st.expander(f"Historical signals — expired, audit only ({len(bd['historical_details'])})"):
+                st.caption("These signals are outside the strict two-closed-candle entry window. Never trade them without a new confirmation.")
+                st.dataframe(pd.DataFrame(bd["historical_details"]), hide_index=True, use_container_width=True)
         st.subheader("Watchlist — WAIT for pullback")
         st.caption("Monitoring only. Closed-candle snapshot; rebuild and reconfirm before any entry. No order controls.")
         if bd.get("watchlist"):

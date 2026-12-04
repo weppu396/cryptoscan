@@ -649,7 +649,15 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
                 diag["bias_blank"] += 1
             sw = find_swings(df, cfg.structure.swing_left, cfg.structure.swing_right)
             zones_at = zones_by_bar(df, sw, ind["atr"], cfg.structure)
-            raw = scan_seven(used_sym, df, hb, ind, stt, [], [], cfg, recent=max(3, fresh + 1), zones_at=zones_at, diagnostics=diag["target_gate_counts"])
+            htf_df, _ = _load(ex, used_sym, cfg.scan.htf, cfg.scan.htf_bars, 60)
+            htf_df = _closed(htf_df)
+            htf_pivots = []
+            if htf_df is not None and len(htf_df) >= 60:
+                hstep = pd.Timedelta(minutes=chart_minutes(cfg.scan.htf))
+                htf_pivots = [(htf_df.index[v["confirmed_at"]] + hstep, float(v["price"]), v["type"]) for v in find_swings(htf_df, cfg.struct.ext_left, cfg.struct.ext_right) if v["confirmed_at"] < len(htf_df)]
+            else:
+                diag["htf_unavailable"] = diag.get("htf_unavailable", 0) + 1
+            raw = scan_seven(used_sym, df, hb, ind, stt, [], [], cfg, recent=max(3, fresh + 1), zones_at=zones_at, diagnostics=diag["target_gate_counts"], htf_pivots=htf_pivots)
             diag["raw"] += len(raw)
             live_cut = df.index[max(0, len(df) - 1 - ready_age)]
             diag["fresh_raw"] += sum(s.ts >= live_cut for s in raw)
@@ -664,7 +672,6 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
                 diag["stale"] += len(kept) - len(fresh_kept)
                 kept = fresh_kept
             atr_now = _last(ind, "atr", default=0.0)
-            htf_df, _ = _load(ex, used_sym, cfg.scan.htf, cfg.scan.htf_bars, 60) if need_mtf else (None, None)
             hb_s = structure_bias(_closed(htf_df), cfg) if htf_df is not None else "range"
             for s in kept:
                 s.meta["status"], s.meta["status_reason"] = assess_opportunity(
@@ -714,7 +721,7 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
                     continue
                 try:
                     s.meta["smc"] = smc.confluence(
-                        _closed(df), s.direction, s.entry,
+                        df, s.direction, s.entry,
                         _last(ind, "atr", default=0.0),
                         idx=df.index.get_loc(s.ts))
                 except Exception:
@@ -724,7 +731,7 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
                     continue
 
                 anchor = _anchor(stt, s.direction)
-                av = (avwap_context(_closed(df), s.direction,
+                av = (avwap_context(df, s.direction,
                                     _last(ind, "atr", default=0.0), anchor)
                       if anchor is not None
                       else {"score": 0, "flags": [], "warnings": ["no anchor"],
@@ -732,7 +739,7 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
                 if anchor is None:
                     diag["no_anchor"] += 1
                 s.meta["avwap"] = av
-                vp = volume_profile(_closed(df))
+                vp = volume_profile(df)
                 s.meta["in_value"] = bool(vp and vp["val"] <= s.entry <= vp["vah"])
                 if need_vol and av["score"] < 40:
                     diag["vol_skip"] += 1

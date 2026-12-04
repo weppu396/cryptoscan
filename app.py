@@ -620,6 +620,10 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
     diag["stale_markets"] = 0
     diag["scan_errors"] = []
     watch = []
+    ready_age = min(fresh, 3)
+    diag["ready_age_bars"] = ready_age
+    diag["target_gate_counts"] = {}
+    diag["risk_gate_counts"] = {}
     for sym in universe:
         df, used_sym = _load(ex, sym, cfg.scan.ltf, bars)
         if df is None:
@@ -645,11 +649,11 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
                 diag["bias_blank"] += 1
             sw = find_swings(df, cfg.structure.swing_left, cfg.structure.swing_right)
             zones_at = zones_by_bar(df, sw, ind["atr"], cfg.structure)
-            raw = scan_seven(used_sym, df, hb, ind, stt, [], [], cfg, recent=max(3, fresh + 1), zones_at=zones_at)
+            raw = scan_seven(used_sym, df, hb, ind, stt, [], [], cfg, recent=max(3, fresh + 1), zones_at=zones_at, diagnostics=diag["target_gate_counts"])
             diag["raw"] += len(raw)
-            live_cut = df.index[max(0, len(df) - 3)]
+            live_cut = df.index[max(0, len(df) - 1 - ready_age)]
             diag["fresh_raw"] += sum(s.ts >= live_cut for s in raw)
-            kept = filter_setups(raw, ind, [], [], cfg, zones_at=zones_at)
+            kept = filter_setups(raw, ind, [], [], cfg, zones_at=zones_at, diagnostics=diag["risk_gate_counts"])
             if long_only:
                 kept = [s for s in kept if s.direction == "long"]
             diag["kept"] += len(kept)
@@ -660,9 +664,11 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
                 diag["stale"] += len(kept) - len(fresh_kept)
                 kept = fresh_kept
             atr_now = _last(ind, "atr", default=0.0)
+            htf_df, _ = _load(ex, used_sym, cfg.scan.htf, cfg.scan.htf_bars, 60) if need_mtf else (None, None)
+            hb_s = structure_bias(_closed(htf_df), cfg) if htf_df is not None else "range"
             for s in kept:
                 s.meta["status"], s.meta["status_reason"] = assess_opportunity(
-                    s, df, max_age_bars=min(fresh, 2),
+                    s, df, max_age_bars=ready_age,
                     timeframe_seconds=chart_minutes(cfg.scan.ltf) * 60)
                 # Older signals are monitoring candidates only, never ready trades.
                 if s.meta["status"] == "EXPIRED":
@@ -733,10 +739,6 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
                     continue
 
                 if need_mtf:
-                    htf_df, _ = _load(ex, used_sym, cfg.scan.htf,
-                                      cfg.scan.htf_bars, 60)
-                    hb_s = structure_bias(_closed(htf_df), cfg) \
-                        if htf_df is not None else "range"
                     ok_mtf, why = aligned(hb_s, str(stt["trend"].iloc[-1]), s.direction)
                     s.meta["mtf"] = {"ok": ok_mtf, "why": why, "htf": hb_s}
                     if not ok_mtf:
@@ -768,7 +770,7 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
 
     found.sort(key=lambda s: s.ts, reverse=True)
     ranked = current_only(found)
-    selected = best_live_per_market(ranked)
+    selected = best_live_per_market(ranked)[:6]
     diag["scanned_at"] = pd.Timestamp.now(tz="UTC").isoformat()
     diag["alternate_setups"] = len(ranked) - len(selected)
     seen = {s.symbol for s in selected}

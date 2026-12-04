@@ -441,7 +441,7 @@ def _scan_closed_pair(symbol, high, low, cfg, htf, ltf, now):
         aligned = history.reindex(low.index + l_step, method="ffill").fillna("unclear")
         allowed = {"Trend Pullback", "EMA Reclaim", "Liquidity Sweep"}
         for candidate in scan_seven(symbol, low, aligned, ind,
-                                    build_structure(low, cfg.structure), [], [], cfg, recent=1):
+                                    build_structure(low, cfg.structure), [], [], cfg, recent=1, extra_targets=swing_targets):
             if candidate.ts != ts or candidate.direction != direction or candidate.pattern not in allowed:
                 continue
             # Keep the nearest structural obstacle as TP1. A farther confirmed

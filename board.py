@@ -315,6 +315,10 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
             st.session_state.pop(key, None)
         try:
             with st.spinner("Scanning and grading..."):
+                # Explicit rebuild must bypass the cached scan snapshot.
+                clear_scan = getattr(scan_fn, "clear", None)
+                if callable(clear_scan):
+                    clear_scan()
                 found, diag = scan_fn(exch, b_top, min_vol, ltf, min_rr,
                                       max_stop_atr, risk_pct, equity, recent,
                                       b_grade, exch, proxy, relax, need_smc,
@@ -339,6 +343,8 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
         if age >= pd.Timedelta(minutes=chart_minutes(bd["ltf"])):
             st.warning("Scan snapshot expired. Rebuild before execution; live monitoring may continue.")
     if bd:
+        if bd.get("scanned_at"):
+            st.caption(f"Scan completed (UTC): {bd['scanned_at']}")
         st.caption(f"venue {bd['venue']} · universe {bd['universe']} · loaded "
                    f"{bd['loaded']} · failed {bd['err']} · raw {bd['raw']} · "
                    f"kept {bd['kept']} · stale {bd['stale']} · live "
@@ -349,9 +355,9 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
                    f"{bd['vol_skip']} · no anchor {bd['no_anchor']} · scan "
                    f"{bd.get('ltf', '5m')} · HTF {bd.get('htf', '1h')} · "
                    f"freshness {bd.get('recent', 12)}h")
-        if bd["universe"] < 8:
-            st.warning(f"Only {bd['universe']} symbols on this venue. If it is "
-                       f"binanceus, pick okx or bybit — it has almost no perps.")
+        if bd["universe"] < b_top:
+            st.info(f"{bd['universe']} of {b_top} requested markets qualify at "
+                    f"the selected ${min_vol/1e6:g}M volume floor and listing filters.")
         if bd["loaded"] and not bd["raw"]:
             st.warning("Candles loaded but no break-of-structure in the window. "
                        "Raise freshness to 48h, keep Relax on, or widen the "

@@ -412,33 +412,90 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
         _live_monitor(monitor_rows, bd.get("venue", exch),
                       cfg_fn(exch, b_top, min_vol, ltf, min_rr, max_stop_atr, risk_pct, equity),
                       proxy, resolve_fn, notify)
-    # Compact decision view: do not present an expired scan as executable.
+    # Lightweight closed-candle decision gate. Chart rendering is untouched.
     st.subheader("20-second decision")
     scan_fresh = False
     if bd and bd.get("scanned_at"):
         try:
-            scan_age = pd.Timestamp.now(tz="UTC") - pd.Timestamp(bd["scanned_at"])
-            scan_fresh = pd.Timedelta(0) <= scan_age < pd.Timedelta(
+            age = pd.Timestamp.now(tz="UTC") - pd.Timestamp(bd["scanned_at"])
+            scan_fresh = pd.Timedelta(0) <= age < pd.Timedelta(
                 minutes=chart_minutes(bd.get("ltf", "5m")))
         except (TypeError, ValueError, KeyError):
             pass
     if not scan_fresh:
-        st.warning("WAIT — scan is expired or missing. Rebuild before considering any entry.")
+        st.warning("WAIT — scan expired or unavailable. Rebuild board.")
     elif not board:
-        st.info("WAIT — no confirmed actionable setup in this scan.")
+        st.info("WAIT — no eligible candidate.")
     else:
-        st.caption("READY = scan-eligible only; verify current quote, stop placement and candle close. Not a win probability.")
-        st.dataframe(pd.DataFrame([{
-            "Decision": "RECHECK",
-            "Market": s.symbol,
-            "Side": s.direction.upper(),
-            "Strategy": s.meta.get("strategy") or s.pattern,
-            "Entry": s.entry,
-            "Stop": s.stop,
-            "TP2": s.tp2,
-            "R to TP2": round(s.rr2, 2),
-            "Reason": "Live price + swing-stop check required",
-        } for s in board[:6]]), hide_index=True, use_container_width=True)
+        rows = []
+        try:
+            decision_cfg = cfg_fn(exch, b_top, min_vol, ltf, min_rr,
+                                  max_stop_atr, risk_pct, equity)
+            decision_ex, decision_venue = resolve_fn(decision_cfg, bd["venue"], proxy)
+            if decision_venue != bd["venue"]:
+                raise ValueError("Exchange mismatch")
+        except Exception:
+            decision_ex = None
+        for s in board[:6]:
+            decision, reason, last = "WAIT", "Fresh candles unavailable", None
+            risk = abs(s.entry - s.stop)
+            side = s.direction.lower()
+            if risk <= 0 or not math.isfinite(risk) or not all(
+                math.isfinite(float(v)) and float(v) > 0
+                for v in (s.entry, s.stop, s.tp1, s.tp2)
+            ):
+                decision, reason = "INVALID", "Invalid price or stop"
+            elif (side == "short" and not (s.stop > s.entry > s.tp1 > s.tp2)) or (
+                    side == "long" and not (s.stop < s.entry < s.tp1 < s.tp2)):
+                decision, reason = "INVALID", "Incorrect stop/target ordering"
+            elif decision_ex is not None:
+                try:
+                    tf = s.meta.get("ltf") or bd.get("ltf", "5m")
+                    if tf not in ("3m", "5m"):
+                        raise ValueError("Unsupported trigger timeframe")
+                    bars = decision_ex.fetch_ohlcv(s.symbol, timeframe=tf, limit=25)
+                    if len(bars) < 7:
+                        raise ValueError("Insufficient candles")
+                    now_ms = pd.Timestamp.now(tz="UTC").timestamp() * 1000
+                    interval_ms = chart_minutes(tf) * 60000
+                    closed = [b for b in bars if b[0] + interval_ms <= now_ms]
+                    if len(closed) < 6 or now_ms - (closed[-1][0] + interval_ms) > interval_ms + 30000:
+                        raise ValueError("Stale closed candles")
+                    last = float(closed[-1][4])
+                    signal_ts = pd.Timestamp(s.ts)
+                    signal_ts = signal_ts.tz_localize("UTC") if signal_ts.tzinfo is None else signal_ts.tz_convert("UTC")
+                    signal_ms = signal_ts.timestamp() * 1000
+                    after = [b for b in closed if b[0] > signal_ms]
+                    stop_hit = any((b[2] >= s.stop if side == "short" else b[3] <= s.stop) for b in after)
+                    target_hit = any((b[3] <= s.tp2 if side == "short" else b[2] >= s.tp2) for b in after)
+                    # The protective stop must clear recent confirmed price extremes.
+                    recent = [b for b in closed if b[0] <= signal_ms][-5:]
+                    bad_stop = bool(recent) and (
+                        s.stop <= max(b[2] for b in recent) if side == "short"
+                        else s.stop >= min(b[3] for b in recent))
+                    if stop_hit or target_hit:
+                        decision, reason = "INVALID", "Stop/TP2 reached after signal"
+                    elif bad_stop:
+                        decision, reason = "WAIT", "Stop inside recent 5-candle range"
+                    elif (last > s.stop if side == "short" else last < s.stop):
+                        decision, reason = "INVALID", "Price beyond stop"
+                    elif abs(last - s.entry) > 0.5 * risk:
+                        decision, reason = "WAIT", "Price away from planned entry"
+                    elif s.meta.get("status") != "ACTIONABLE":
+                        decision, reason = "WAIT", "Entry confirmation pending"
+                    else:
+                        decision, reason = "READY", "Closed-candle checks passed; review before order"
+                except Exception:
+                    decision, reason = "WAIT", "Fresh exchange data unavailable"
+            rows.append({
+                "Decision": decision, "Market": s.symbol,
+                "Side": side.upper(), "Strategy": s.meta.get("strategy") or s.pattern,
+                "Last close": last, "Entry": s.entry, "SL": s.stop,
+                "TP1": s.tp1, "TP2": s.tp2,
+                "R to TP2": round(s.rr2, 2), "Reason": reason,
+            })
+        st.caption("READY is a rules-based check, not a win probability. Rescan before execution; prices can move.")
+        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
 
     st.subheader("Ready candidates — verify before execution")
     if not board:

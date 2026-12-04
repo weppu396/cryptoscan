@@ -802,6 +802,8 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
     cfg = build_cfg(exchange, top, min_vol, "5m", 2.0, max_stop_atr, risk_pct, equity)
     ex, venue = _resolve(cfg, exchange, proxy)
     symbols, _, _ = _universe(ex, int(min_vol), top)
+    from strategy.shortlist import swing_watch
+    watch = []
     candidates = []
     charts = {}
     complete = 0
@@ -823,6 +825,10 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
                 continue
             complete += 1
             swing_checked += int(htf == "4h")
+            if htf == '4h':
+                plan = swing_watch(low_symbol, high, low, cfg, now)
+                if plan is not None:
+                    watch.append(plan)
             results = scan_pair(low_symbol, high, low, cfg, htf, ltf, now)
             if not results:
                 gate = diagnose_pair(high, low, cfg, htf, ltf, now)
@@ -931,6 +937,8 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
     selected = shortlist(safe)
     audit["rejected_by_stop_quote_check"] = len(rejected)
     audit["passed_stop_quote_check"] = len(selected)
+    ready_symbols = {s.symbol for s in selected}
+    audit["swing_watch"] = sorted((p for p in watch if p["Coin"] not in ready_symbols), key=lambda p: -p["TP2 R"])[:10]
     # Retrieve deeper real history only for shortlisted setups, not every scanned coin.
     expanded = {}
     for setup in selected:
@@ -1328,6 +1336,13 @@ if MODE == "Trade":
                            f"scan ended {scan_time:%H:%M:%S} UTC")
                 st.caption(f"4h / 30m: {swing_checked}/{coins} pairs loaded · "
                            f"{swing_qualified} coins qualified at scan time")
+                st.markdown("### Upcoming Swing Watchlist · 4h / 30m")
+                st.caption("Hypothetical pullback plans from confirmed pivots at scan time. Not live quotes, not entry signals. R excludes costs. Fresh confirmation required.")
+                watch = audit.get("swing_watch", [])
+                if watch:
+                    st.dataframe(pd.DataFrame(watch), use_container_width=True, hide_index=True)
+                else:
+                    st.info("No structural pullback watch plan met the distance and reward filters.")
                 with st.expander("Strategy gate diagnostics · pairs without setup", expanded=not rows):
                     counts = audit.get("strategy_gate_counts", {})
                     if counts:

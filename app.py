@@ -614,6 +614,7 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
 
     diag["rejection_reasons"] = {}
     diag["rejection_details"] = []
+    diag["historical_details"] = []
     diag["fresh_raw"] = 0
     diag["fresh_kept"] = 0
     diag["stale_markets"] = 0
@@ -676,9 +677,14 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
                     diag["past_skip"] += 1
                 if stt_s not in OK_STATUS:
                     reason = s.meta["status_reason"]
-                    counts = diag["rejection_reasons"]
-                    counts[reason] = counts.get(reason, 0) + 1
-                    diag["rejection_details"].append({"market": s.symbol, "strategy": s.meta.get("strategy", s.pattern), "signal_utc": str(s.ts), "last_candle_utc": str(df.index[-1]), "entry": float(s.entry), "stop": float(s.stop), "tp1": float(s.tp1), "reason": reason})
+                    audit_row = {"market": s.symbol, "strategy": s.meta.get("strategy", s.pattern), "signal_utc": str(s.ts), "last_candle_utc": str(df.index[-1]), "entry": float(s.entry), "stop": float(s.stop), "tp1": float(s.tp1), "reason": reason}
+                    if stt_s == "EXPIRED":
+                        # Historical signals remain auditable, never actionable.
+                        diag["historical_details"].append(audit_row)
+                    else:
+                        counts = diag["rejection_reasons"]
+                        counts[reason] = counts.get(reason, 0) + 1
+                        diag["rejection_details"].append(audit_row)
                     if stt_s != "EXTENDED":
                         continue
                 up, down = zones_at(df.index.get_loc(s.ts))

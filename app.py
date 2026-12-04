@@ -878,11 +878,13 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
     def reject(setup, reason, detail):
         rejected.append((setup.symbol, setup.direction, setup.meta["htf"],
                          setup.meta["ltf"], reason, str(detail)[:160]))
+    checked = 0
     for setup in selected:
-        if len(shortlist(safe)) >= 3:
+        if len(shortlist(safe)) >= 6:
             break
         if any(s.symbol == setup.symbol for s in safe):
             continue
+        checked += 1
         try:
             confirmed = pd.Timestamp(setup.meta["confirmed_at"])
             recent_1m, _ = _load(ex, setup.symbol, "1m", 300, 10)
@@ -935,6 +937,8 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
         except Exception as error:
             reject(setup, "VERIFICATION_ERROR", type(error).__name__)
     selected = shortlist(safe)
+    audit["selected_for_stop_check"] = checked
+    audit["not_selected_by_shortlist"] = len(fresh) - checked
     audit["rejected_by_stop_quote_check"] = len(rejected)
     audit["passed_stop_quote_check"] = len(selected)
     ready_symbols = {s.symbol for s in selected}
@@ -1310,7 +1314,7 @@ if MODE == "Trade":
                          equity, recent, proxy.strip() or None, relax, need_smc,
                          need_mtf, need_vol)
         else:
-            ui.section("Research shortlist", "Up to three valid plans. Swing first, then intraday.")
+            ui.section("Research shortlist", "Up to six valid plans. Swing first, then intraday.")
             st.caption(("Pairs 4h/30m. " if swing_only else "Pairs 30m/3m, 1h/5m and 4h/30m. ")
                        + "Net R models fees and slippage. "
                        "Funding, live spread, and fills can change the result.")

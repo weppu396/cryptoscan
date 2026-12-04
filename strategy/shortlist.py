@@ -418,6 +418,37 @@ def _scan_closed_pair(symbol, high, low, cfg, htf, ltf, now):
                 setup.rr = setup.rr2
                 options.append(setup)
 
+    # Additional swing strategies use only completed candles and the same
+    # HTF direction, candle-quality and final risk gates as existing options.
+    if htf == "4h" and len(low) >= 220:
+        from strategy.multistrategy import scan_seven
+        history = pd.Series(structure.state[Layer.EXTERNAL.value], index=high.index + h_step)
+        aligned = history.reindex(low.index + l_step, method="ffill").fillna("unclear")
+        allowed = {"Trend Pullback", "EMA Reclaim", "Liquidity Sweep"}
+        for candidate in scan_seven(symbol, low, aligned, ind,
+                                    build_structure(low, cfg.structure), [], [], cfg, recent=1):
+            if candidate.ts != ts or candidate.direction != direction or candidate.pattern not in allowed:
+                continue
+            # Keep the nearest structural obstacle as TP1. A farther confirmed
+            # HTF pivot may supply TP2; never invent a target.
+            levels = sorted({candidate.tp1, candidate.tp2, *swing_targets},
+                            key=lambda p: sign * (p - candidate.entry))
+            risk = candidate.risk
+            if risk <= 0 or sign * (levels[0] - candidate.entry) < 1.5 * risk:
+                continue
+            target = next((p for p in levels[1:]
+                           if sign * (p - candidate.entry) >= 3.0 * risk
+                           and sign * (p - levels[0]) >= 0.25 * atr), None)
+            if target is None:
+                continue
+            candidate.tp1, candidate.tp2 = levels[0], target
+            candidate.rr = candidate.rr2
+            candidate.meta.update(strategy=candidate.pattern,
+                                  target_basis="confirmed HTF/LTF swing levels",
+                                  evidence_confirmed=False)
+            candidate.reasons.append("Swing research candidate: verify structure, zone and volume manually.")
+            options.append(candidate)
+
     accepted = []
     for setup in options:
         if not cfg.risk.min_stop_atr <= setup.stop_atr <= cfg.risk.max_stop_atr:

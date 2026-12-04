@@ -304,7 +304,7 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
                "Charts are capped at 6 to stay inside rate limits.")
 
     g1, g2 = st.columns(2)
-    b_top = g1.slider("Universe size", 10, 100, 25, step=5, key="b_top")
+    b_top = g1.slider("Universe size", 10, 100, 100, step=5, key="b_top")
     b_grade = g2.select_slider("Minimum grade", ["D", "C", "B", "A", "A+"],
                                value="C", key="b_grade")
 
@@ -378,6 +378,9 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
                 st.dataframe(pd.DataFrame([{"reason": k, "count": v} for k, v in sorted(reasons.items(), key=lambda x: -x[1])]), hide_index=True)
             else:
                 st.caption("No opportunity-gate rejections recorded.")
+        if bd.get("rejection_details"):
+            with st.expander("Signal audit — timestamps and levels"):
+                st.dataframe(pd.DataFrame(bd["rejection_details"]), hide_index=True, use_container_width=True)
         st.subheader("Watchlist — WAIT for pullback")
         st.caption("Monitoring only. Closed-candle snapshot; rebuild and reconfirm before any entry. No order controls.")
         if bd.get("watchlist"):

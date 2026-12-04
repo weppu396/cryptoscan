@@ -1017,10 +1017,10 @@ with st.sidebar:
                        index=1)
     st.caption(f"scan {cap_ltf(ltf)} · bias {cap_htf(htf_for(ltf))} · "
                f"{_scan_bars(cap_ltf(ltf))} bars · trigger never slower than 5m")
-    st.caption("Liquidity-ranked universe: maximum 100 coins; no unlimited scan.")
+    st.caption("Universe size is a maximum; only BingX-listed crypto perpetuals (plus XAU/XAG) meeting the selected 24h volume floor qualify.")
     top = st.slider("High-liquidity coins to scan", 10, 100, 100, step=10)
     min_vol = st.select_slider("Min 24h volume",
-                               [10e6, 30e6, 50e6, 100e6, 250e6], value=30e6,
+                               [1e6, 3e6, 5e6, 10e6, 30e6, 50e6, 100e6, 250e6], value=5e6,
                                format_func=lambda v: f"${v/1e6:.0f}M")
     recent = st.slider("Signal freshness (hours)", 1, 72, 12,
                        help="Wall-clock age a setup may have and still be "

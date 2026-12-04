@@ -91,6 +91,7 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
     df = None  # Chart loading can fail; optional replay must remain harmless.
     scan_tf = s.meta.get("ltf") or ltf
     with st.expander(f"{r['grade']} · {s.symbol} · {s.direction.upper()} · "
+                     f"{s.meta.get('strategy') or s.pattern or 'Unspecified strategy'} · "
                      f"{s.meta.get('status')} · conf {conf:.0f}/100"):
         st.caption(f"Setup scan **{s.meta.get('htf') or '—'} HTF / {scan_tf} LTF**")
         try:
@@ -420,6 +421,7 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
         "grade": s.meta["r"]["grade"],
         "conf": round(s.meta["r"]["confidence"]),
         "symbol": s.symbol, "side": s.direction,
+        "strategy": s.meta.get("strategy") or s.pattern or "Unspecified",
         "candle": s.meta.get("candle") or "—",
         "smc": s.meta.get("smc", {}).get("score", 0),
         "status": s.meta.get("status"),

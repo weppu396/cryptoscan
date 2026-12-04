@@ -28,6 +28,7 @@ def test_selects_first_ranked_live_candidate_per_exact_instrument():
 
 def test_board_renders_duplicate_scan_results_once():
     app = AppTest.from_string("""
+import pandas as pd
 import streamlit as st
 import board
 from test_setup_selection import make_setup

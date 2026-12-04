@@ -90,8 +90,13 @@ def scan_pair(symbol, high, low, cfg, htf, ltf, now):
         prefix = closed.iloc[:len(closed) - offset]
         if now - (prefix.index[-1] + step) >= window:
             break
-        for setup in _scan_closed_pair(symbol, high, prefix, cfg, htf, ltf,
-                                        prefix.index[-1] + step):
+        signal_now = prefix.index[-1] + step
+        options = _scan_closed_pair(symbol, high, prefix, cfg, htf, ltf, signal_now)
+        if htf == "4h":
+            pullback = confirmed_swing_pullback(symbol, high, prefix, cfg, signal_now)
+            if pullback is not None:
+                options.append(pullback)
+        for setup in options:
             status, reason = assess(setup, closed, max_age_bars=int(window / step) - 1, now=now,
                                     timeframe_seconds=step.total_seconds())
             if setup.direction == direction and status in ACTIVE:
@@ -557,3 +562,54 @@ def swing_watch(symbol, high, low, cfg, now):
                       "Pending":"Pullback to entry area + fresh 30m rejection and volume",
                       "Status":"WATCH ONLY"})
     return max(plans,key=lambda p:p["TP2 R"],default=None)
+
+
+def confirmed_swing_pullback(symbol, high, low, cfg, now):
+    """Reconstruct a watch plan before the trigger, then validate the closed rejection."""
+    if len(low) < 62:
+        return None
+    ts = low.index[-1]
+    plan = swing_watch(symbol, high, low.iloc[:-1], cfg, ts)
+    if plan is None:
+        return None
+    direction = plan["Side"].lower()
+    sign = 1 if direction == "long" else -1
+    ind = compute_all(low, cfg)
+    atr = float(ind["atr"].iat[-1])
+    ratio = float(ind["vol_ratio"].iat[-1])
+    o, h, l, c = (float(low[k].iat[-1]) for k in ("open", "high", "low", "close"))
+    if not all(math.isfinite(v) for v in (atr, ratio, o, h, l, c)) or atr <= 0:
+        return None
+    wick = l if sign == 1 else h
+    edge = float(low["high" if sign == 1 else "low"].iat[-2])
+    if not (sign*(wick-plan["Entry"]) <= 0.15*atr
+            and sign*(wick-plan["SL"]) > 0
+            and sign*(c-plan["Entry"]) >= 0
+            and sign*(c-o) >= 0.2*atr
+            and ratio >= 1.0):
+        return None
+    candle, points = quality(low, len(low)-1, atr, direction)
+    if points < 60 and sign*(c-edge) <= 0:
+        return None
+    stop = plan["SL"]
+    risk = sign*(c-stop)
+    if risk <= 0 or not cfg.risk.min_stop_atr <= risk/atr <= cfg.risk.max_stop_atr:
+        return None
+    if sign*(plan["TP1"]-c) < 1.5*risk or sign*(plan["TP2"]-c) < 3*risk:
+        return None
+    if sign*(plan["TP1"]-(h if sign == 1 else l)) <= 0:
+        return None
+    setup = Setup(symbol, direction, "Swing Pivot Pullback", ts, c, stop,
+                  plan["TP1"], plan["TP2"], atr, 0.0, 0.0,
+                  ["Prior closed-bar watch plan reached; directional rejection with average or higher volume.",
+                   "Entry repriced at confirmation close; original structural stop and targets retained.",
+                   "Manual chart verification required."],
+                  {"strategy":"Swing Pivot Pullback","htf":"4h","ltf":"30m",
+                   "candle":candle,"candle_score":points,"confirmed_at":now,
+                   "evidence_confirmed":False,"target_basis":"prior confirmed swing pivots"})
+    setup.rr = setup.rr2
+    net1, net2 = (_net_rr(setup,cfg,t) for t in (setup.tp1,setup.tp2))
+    if net1 < 1.0:
+        return None
+    setup.meta.update(net_tp1=net1,net_tp2=net2,net_weighted=(net1+net2)/2)
+    return setup

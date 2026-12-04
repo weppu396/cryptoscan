@@ -33,8 +33,8 @@ FALLBACK_MAJORS = [
 ]
 
 CANDIDATES = [
-    "bingx", "okx", "binanceus", "binance_vision", "binance", "binanceusdm",
-    "mexc", "kucoinfutures", "gateio", "bitget", "bybit", "htx",
+    "okx", "binanceus", "binance_vision", "binance", "binanceusdm",
+    "mexc", "kucoinfutures", "gateio", "bitget", "bybit", "htx", "bingx",
 ]
 
 ROUTES = {

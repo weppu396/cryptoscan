@@ -54,7 +54,7 @@ def _net_rr(setup, cfg, target):
 
 def signal_window(htf, ltf):
     """Swing entries can remain eligible for three trigger candles."""
-    bars = 3 if htf == "4h" else 1
+    bars = 3 if htf == "4h" else 2
     return bars * pd.Timedelta(minutes=chart_minutes(ltf))
 
 
@@ -75,8 +75,6 @@ def scan_pair(symbol, high, low, cfg, htf, ltf, now):
     window = signal_window(htf, ltf)
     if len(closed) < 60 or now - (closed.index[-1] + step) >= step:
         return []
-    if htf != "4h":
-        return _scan_closed_pair(symbol, high, closed, cfg, htf, ltf, now)
 
     high_step = pd.Timedelta(minutes=chart_minutes(htf))
     latest_high = high.loc[high.index + high_step <= now]
@@ -94,7 +92,7 @@ def scan_pair(symbol, high, low, cfg, htf, ltf, now):
             break
         for setup in _scan_closed_pair(symbol, high, prefix, cfg, htf, ltf,
                                         prefix.index[-1] + step):
-            status, reason = assess(setup, closed, max_age_bars=2, now=now,
+            status, reason = assess(setup, closed, max_age_bars=int(window / step) - 1, now=now,
                                     timeframe_seconds=step.total_seconds())
             if setup.direction == direction and status in ACTIVE:
                 setup.meta.update(status=status, status_reason=reason)
@@ -427,7 +425,7 @@ def _scan_closed_pair(symbol, high, low, cfg, htf, ltf, now):
         status, reason = assess(setup, low, max_age_bars=0,
                                 now=now, timeframe_seconds=l_step.total_seconds())
         net1, net2 = (_net_rr(setup, cfg, target) for target in (setup.tp1, setup.tp2))
-        if status not in ACTIVE or net1 < 1.0:
+        if status not in ACTIVE or net1 < 1.0 or setup.rr1 < 1.5 or setup.rr2 < 3.0:
             continue
         setup.meta.update(htf=htf, ltf=ltf, status=status, status_reason=reason,
                           net_tp1=net1, net_tp2=net2, net_weighted=(net1 + net2) / 2,

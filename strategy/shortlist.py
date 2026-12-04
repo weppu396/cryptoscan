@@ -502,3 +502,58 @@ def shortlist(candidates):
             if count == limit:
                 break
     return chosen
+
+
+def swing_watch(symbol, high, low, cfg, now):
+    """Hypothetical pullback plans, never executable signals."""
+    if high is None or low is None:
+        return None
+    high = high.loc[high.index + pd.Timedelta(hours=4) <= now]
+    low = low.loc[low.index + pd.Timedelta(minutes=30) <= now]
+    if len(high) < 60 or len(low) < 60:
+        return None
+    if now - high.index[-1] >= pd.Timedelta(hours=8) or now - low.index[-1] >= pd.Timedelta(hours=1):
+        return None
+    bias = run(high, symbol, "4h", cfg).state_at(Layer.EXTERNAL, len(high)-1)
+    if bias not in ("up", "down"):
+        return None
+    sign = 1 if bias == "up" else -1
+    ind = compute_all(low, cfg)
+    atr = float(ind["atr"].iat[-1])
+    current = float(low["close"].iat[-1])
+    if not math.isfinite(atr) or atr <= 0 or not math.isfinite(current):
+        return None
+    pivots = find_swings(low, cfg.structure.swing_left, cfg.structure.swing_right)
+    hp = find_swings(high, cfg.struct.ext_left, cfg.struct.ext_right)
+    supports = [p for p in pivots if p["confirmed_at"] <= len(low)-1
+                and p["idx"] >= len(low)-48 and p["type"] == ("L" if sign == 1 else "H")]
+    targets = [float(p["price"]) for p in hp if p["confirmed_at"] <= len(high)-1
+               and p["type"] == ("H" if sign == 1 else "L")]
+    targets += [float(p["price"]) for p in pivots if p["confirmed_at"] <= len(low)-1
+                and p["type"] == ("H" if sign == 1 else "L")]
+    plans = []
+    for p in supports:
+        level = float(p["price"])
+        entry = level + sign * 0.5 * atr
+        stop = level - sign * cfg.risk.stop_buffer_atr * atr
+        risk = sign * (entry-stop)
+        if risk <= 0 or stop <= 0 or entry <= 0 or not 0 <= sign*(current-entry) <= 3*atr:
+            continue
+        if not cfg.risk.min_stop_atr <= risk/atr <= cfg.risk.max_stop_atr:
+            continue
+        after = low.iloc[p["confirmed_at"]+1:]
+        if (after["low"] <= stop).any() if sign == 1 else (after["high"] >= stop).any():
+            continue
+        levels = sorted({v for v in targets if v > 0 and sign*(v-entry)>0}, key=lambda v: sign*(v-entry))
+        if not levels or sign*(levels[0]-entry)<1.5*risk:
+            continue
+        tp2 = next((v for v in levels[1:] if sign*(v-entry)>=3*risk and sign*(v-levels[0])>=0.25*atr), None)
+        if tp2 is None or sign*(levels[0]-current)<=0:
+            continue
+        plans.append({"Coin":symbol,"Side":"LONG" if sign==1 else "SHORT",
+                      "Strategy":"Potential swing pullback","Current":current,"Entry":entry,"SL":stop,
+                      "TP1":levels[0],"TP2":tp2,"TP1 R":round(sign*(levels[0]-entry)/risk,2),
+                      "TP2 R":round(sign*(tp2-entry)/risk,2),
+                      "Pending":"Pullback to entry area + fresh 30m rejection and volume",
+                      "Status":"WATCH ONLY"})
+    return max(plans,key=lambda p:p["TP2 R"],default=None)

@@ -54,7 +54,7 @@ def _net_rr(setup, cfg, target):
 
 def signal_window(htf, ltf):
     """Swing signals may be revalidated for eight closed 30m candles."""
-    bars = 8 if htf == "4h" else 2
+    bars = 8 if htf == "4h" else 4
     return bars * pd.Timedelta(minutes=chart_minutes(ltf))
 
 
@@ -258,7 +258,7 @@ def diagnose_pair(high, low, cfg, htf, ltf, now):
                                 and sign * (s["price"] - entry) > 0},
                                reverse=sign < 0)
         bos_options = []
-        if len(swing_targets) >= 2:
+        if named_confirmation and len(swing_targets) >= 2:
             history = pd.Series(structure.state[Layer.EXTERNAL.value],
                                 index=high.index + h_step)
             aligned = history.reindex(low.index + l_step, method="ffill").fillna("unclear").to_numpy()
@@ -268,7 +268,7 @@ def diagnose_pair(high, low, cfg, htf, ltf, now):
         channel = _channel(high, swings, direction, h_atr, ts + l_step)
         channel_retest = False
         channel_targets = False
-        if channel:
+        if channel and named_confirmation:
             near, far, *_ = channel
             wick = float(low["low"].iat[-1] if sign == 1 else low["high"].iat[-1])
             previous_edge = float(low["high"].iat[-2] if sign == 1 else low["low"].iat[-2])
@@ -333,8 +333,7 @@ def _scan_closed_pair(symbol, high, low, cfg, htf, ltf, now):
             and math.isfinite(ratio) and ratio >= 1.0)
         if structural_confirmation:
             candle = "Directional wick-break + volume (alternative confirmation)"
-    if points < 60 and not structural_confirmation:
-        return []
+    named_confirmation = points >= 60 or structural_confirmation
     entry = float(low["close"].iat[-1])
     swings = find_swings(high, cfg.struct.ext_left, cfg.struct.ext_right)
     swing_targets = sorted({s["price"] for s in swings
@@ -440,7 +439,7 @@ def _scan_closed_pair(symbol, high, low, cfg, htf, ltf, now):
 
     # Additional swing strategies use only completed candles and the same
     # HTF direction, candle-quality and final risk gates as existing options.
-    if htf == "4h" and len(low) >= 220:
+    if len(low) >= 220:
         from strategy.multistrategy import scan_seven
         history = pd.Series(structure.state[Layer.EXTERNAL.value], index=high.index + h_step)
         aligned = history.reindex(low.index + l_step, method="ffill").fillna("unclear")
@@ -449,6 +448,9 @@ def _scan_closed_pair(symbol, high, low, cfg, htf, ltf, now):
         for candidate in scan_seven(symbol, low, aligned, ind,
                                     build_structure(low, cfg.structure), [], [], cfg, recent=1, extra_targets=swing_targets):
             if candidate.ts != ts or candidate.direction != direction or candidate.meta.get("strategy", candidate.pattern) not in allowed:
+                continue
+            # Each strategy has its own trigger; require directional body and volume independently.
+            if sign * (entry - float(body["open"])) < 0.2 * atr or not math.isfinite(vol_ratio) or vol_ratio < 1.0:
                 continue
             # Keep the nearest structural obstacle as TP1. A farther confirmed
             # HTF pivot may supply TP2; never invent a target.
@@ -467,7 +469,7 @@ def _scan_closed_pair(symbol, high, low, cfg, htf, ltf, now):
             candidate.meta.update(strategy=candidate.meta.get("strategy", candidate.pattern),
                                   target_basis="confirmed HTF/LTF swing levels",
                                   evidence_confirmed=False)
-            candidate.reasons.append("Swing research candidate: verify structure, zone and volume manually.")
+            candidate.reasons.append("Research candidate: verify structure, zone and volume manually.")
             options.append(candidate)
 
     accepted = []
@@ -488,12 +490,12 @@ def _scan_closed_pair(symbol, high, low, cfg, htf, ltf, now):
 
 
 def shortlist(candidates):
-    """Return up to three plans, prioritizing swing and allowing one per coin."""
+    """Return up to six plans, prioritizing swing and allowing one per coin."""
     best = sorted(candidates, key=lambda s: (-s.meta["net_tp2"], -s.meta["net_weighted"],
                                             -s.meta["candle_score"], s.symbol))
     chosen, used = [], set()
     for swing in (True, False):
-        limit = 3 - len(chosen)
+        limit = 6 - len(chosen)
         if limit == 0:
             break
         count = 0

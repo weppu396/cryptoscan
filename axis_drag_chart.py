@@ -23,6 +23,8 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     removed.update(("lasso2d", "select2d"))
     config["modeBarButtonsToRemove"] = sorted(removed)
     config["modeBarButtons"] = [[button for button in group if button not in ("lasso2d", "select2d")] for group in config.get("modeBarButtons", [])] if config.get("modeBarButtons") else config.get("modeBarButtons")
+    parts = str(fig.layout.uirevision or "").split("|")
+    ray_key = "cryptoscan:rays:" + parts[1] if len(parts) > 1 else None
     html = """<!doctype html><html><head><meta charset="utf-8">
     <style>html,body{margin:0;background:#0f1116;overflow:hidden}
     #root{width:100%;height:100%;position:relative}
@@ -37,7 +39,10 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     #cross-h{height:0;border-top:1px dashed rgba(220,230,245,.65)}
     #cross-v{width:0;border-left:1px dashed rgba(220,230,245,.45)}
     #cross-price{position:absolute;z-index:13;pointer-events:none;display:none;background:#29384b;color:#fff;font:12px sans-serif;padding:4px 5px;border-radius:3px;white-space:nowrap;transform:translateY(-50%)}
-    </style></head><body><div id="root"><div id="plot"></div>
+    #ray-tools{position:absolute;top:2px;left:8px;z-index:20;display:flex;gap:4px}
+    #ray-tools button{background:#252b38;color:#e4d5ff;border:1px solid #69528d;border-radius:4px;padding:4px 8px;cursor:pointer}
+    #ray-layer{position:absolute;inset:0;width:100%;height:100%;z-index:10;pointer-events:none}
+    </style></head><body><div id="root"><div id="plot"></div><svg id="ray-layer"></svg><div id="ray-tools"><button id="ray-add">↦ Ray</button><button id="ray-edit">Adjust</button><button id="ray-delete">Delete selected</button></div>
     <div id="price-hit" class="axis-hit" aria-label="Drag to scale price"></div>
     <div id="time-hit" class="axis-hit" aria-label="Drag to scale time"></div><div id="cross-h"></div><div id="cross-v"></div><div id="cross-price"></div></div>
     <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
@@ -65,6 +70,35 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
         time.style.width=plotW+'px';
         time.style.height=Math.max(20,Math.min(36,root.clientHeight-(plotTop+plotH)))+'px';
       }
+      const rayKey=__RAY_KEY__, svg=document.getElementById('ray-layer');
+      let rays=[], selected=-1, mode='', moving=false;
+      function loadRays(){if(rayKey)try{const v=JSON.parse(localStorage.getItem(rayKey)||'[]');if(Array.isArray(v))rays=v.filter(r=>Number.isFinite(r.t)&&Number.isFinite(r.p)).slice(-100)}catch(e){}}
+      function saveRays(){if(rayKey)try{localStorage.setItem(rayKey,JSON.stringify(rays))}catch(e){}}
+      function setMode(m){mode=m;svg.style.pointerEvents=m?'auto':'none';svg.style.cursor=m==='add'?'crosshair':'ns-resize';
+        document.getElementById('ray-add').style.background=m==='add'?'#7543ad':'';
+        document.getElementById('ray-edit').style.background=m==='edit'?'#7543ad':'';}
+      function point(e){const f=plot._fullLayout,b=svg.getBoundingClientRect(),x=f.xaxis,y=f.yaxis;
+        const px=e.clientX-b.left-x._offset,py=e.clientY-b.top-y._offset;
+        if(px<0||px>x._length||py<0||py>y._length)return null;
+        return {t:x.p2l(px),p:y.p2l(py),px,py};}
+      function drawRays(){const f=plot._fullLayout;if(!f)return;const x=f.xaxis,y=f.yaxis;svg.replaceChildren();
+        rays.forEach((r,i)=>{const a=x.l2p(r.t),b=y.l2p(r.p);
+          if(a>x._length||b<0||b>y._length)return;
+          const line=document.createElementNS('http://www.w3.org/2000/svg','line');
+          for(const [k,v] of Object.entries({x1:x._offset+Math.max(0,a),x2:x._offset+x._length,y1:y._offset+b,y2:y._offset+b,stroke:'#a855f7','stroke-width':i===selected?3:1.7}))line.setAttribute(k,v);
+          svg.appendChild(line);});}
+      document.getElementById('ray-add').onclick=()=>setMode(mode==='add'?'':'add');
+      document.getElementById('ray-edit').onclick=()=>setMode(mode==='edit'?'':'edit');
+      document.getElementById('ray-delete').onclick=()=>{if(selected>=0){rays.splice(selected,1);selected=-1;saveRays();drawRays();}else setMode('edit');};
+      svg.addEventListener('pointerdown',e=>{if(!mode)return;const q=point(e);if(!q)return;e.preventDefault();
+        if(mode==='add'){if(!Number.isFinite(q.t)||!Number.isFinite(q.p))return;if(rays.length>=100)rays.shift();rays.push({t:q.t,p:q.p});selected=rays.length-1;saveRays();drawRays();setMode('');}
+        else{const x=plot._fullLayout.xaxis,y=plot._fullLayout.yaxis;let dist=12;selected=-1;
+          rays.forEach((r,i)=>{const d=Math.abs(y.l2p(r.p)-q.py);if(q.px>=x.l2p(r.t)-8&&d<dist){selected=i;dist=d;}});
+          moving=selected>=0;if(moving)svg.setPointerCapture(e.pointerId);drawRays();}});
+      svg.addEventListener('pointermove',e=>{if(!moving)return;const q=point(e);if(q&&selected>=0){rays[selected].p=q.p;saveRays();drawRays();}});
+      for(const ev of ['pointerup','pointercancel','lostpointercapture'])svg.addEventListener(ev,()=>{moving=false;});
+      window.addEventListener('storage',e=>{if(rayKey&&e.key===rayKey){loadRays();selected=-1;drawRays();}});
+      loadRays();
       function crosshair(){
         const hide=()=>{for(const el of [crossH,crossV,crossPrice])el.style.display='none'};
         plot.addEventListener('pointermove',e=>{
@@ -111,11 +145,12 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
           el.addEventListener(ev,()=>{state=null});
       }
       Plotly.newPlot(plot,data.data,data.layout,cfg).then(()=>{
-        zones();attach(price,'yaxis');attach(time,'xaxis');crosshair();
-        plot.on('plotly_relayout',zones);
-        window.addEventListener('resize',()=>Plotly.Plots.resize(plot).then(zones));
+        zones();attach(price,'yaxis');attach(time,'xaxis');crosshair();drawRays();
+        plot.on('plotly_relayout',()=>{zones();drawRays();});
+        plot.on('plotly_afterplot',drawRays);
+        window.addEventListener('resize',()=>Plotly.Plots.resize(plot).then(()=>{zones();drawRays();}));
       });
     }
     </script></body></html>"""
-    html = html.replace("__DATA__", spec.replace("</", "<\\/")).replace("__CONFIG__", json.dumps(config))
+    html = html.replace("__DATA__", spec.replace("</", "<\\/")).replace("__CONFIG__", json.dumps(config)).replace("__RAY_KEY__", json.dumps(ray_key))
     components.html(html, height=height, scrolling=False)

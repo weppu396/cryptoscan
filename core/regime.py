@@ -12,7 +12,10 @@ def htf_bias(ltf: pd.DataFrame, cfg) -> pd.Series:
     pair is shortened so the bias still resolves instead of going all-NaN.
     """
     try:
-        o = ltf.resample(cfg.scan.htf).agg(
+        # Exchange timeframe m means minutes; pandas m means month-end.
+        tf = cfg.scan.htf
+        rule = tf[:-1] + 'min' if tf.endswith('m') else tf
+        o = ltf.resample(rule).agg(
             {"open": "first", "high": "max", "low": "min",
              "close": "last", "volume": "sum"}).dropna()
     except Exception:

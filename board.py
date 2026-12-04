@@ -357,7 +357,7 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
                    f"{bd.get('ltf', '5m')} · HTF {bd.get('htf', '1h')} · "
                    f"freshness {bd.get('recent', 12)}h")
         if "fresh_raw" in bd:
-            st.caption(f"Latest 3 closed candles: {bd['fresh_raw']} structural signals · "
+            st.caption(f"Recent ready-window candles: {bd['fresh_raw']} structural signals · "
                        f"{bd['fresh_kept']} passed risk filters · {len(board)} actionable markets. "
                        f"Historical signals are audit-only. Stale markets: {bd['stale_markets']}.")
             if bd.get("scan_errors"):
@@ -378,6 +378,11 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
                        f"freshness window. Raise it to see more.")
 
     if bd:
+        with st.expander("Classic strategy and risk gate audit", expanded=not bool(board)):
+            for title, key in (("Strategy / target checks", "target_gate_counts"), ("Risk / regime checks", "risk_gate_counts")):
+                st.write(title)
+                st.dataframe(pd.DataFrame(list(bd.get(key, {}).items()), columns=["Checkpoint", "Count"]), hide_index=True)
+            st.caption(f"HTF history unavailable: {bd.get('htf_unavailable', 0)} markets. SMC rejected: {bd.get('smc_skip', 0)}. Ready age: {bd.get('ready_age_bars', 2)} bars after signal.")
         with st.expander("Rejection reasons", expanded=not bool(board)):
             reasons = bd.get("rejection_reasons", {})
             if reasons:
@@ -389,7 +394,7 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
                 st.dataframe(pd.DataFrame(bd["rejection_details"]), hide_index=True, use_container_width=True)
         if bd.get("historical_details"):
             with st.expander(f"Historical signals — expired, audit only ({len(bd['historical_details'])})"):
-                st.caption("These signals are outside the strict two-closed-candle entry window. Never trade them without a new confirmation.")
+                st.caption("These signals are outside the configured ready entry window. Never trade them without a new confirmation.")
                 st.dataframe(pd.DataFrame(bd["historical_details"]), hide_index=True, use_container_width=True)
         st.subheader("Watchlist — WAIT for pullback")
         st.caption("Monitoring only. Closed-candle snapshot; rebuild and reconfirm before any entry. No order controls.")

@@ -807,6 +807,7 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
     complete = 0
     swing_checked = 0
     gate_counts = {}
+    swing_gate_counts = {}
     candle_failure_counts = {}
     pattern_condition_counts = {}
     pattern_condition_rows = []
@@ -826,6 +827,8 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
             if not results:
                 gate = diagnose_pair(high, low, cfg, htf, ltf, now)
                 gate_counts[gate] = gate_counts.get(gate, 0) + 1
+                if htf == "4h":
+                    swing_gate_counts[gate] = swing_gate_counts.get(gate, 0) + 1
                 if gate == "CANDLE_SCORE_BELOW_60":
                     detail = diagnose_candle_failure(high, low, cfg, htf, ltf, now)
                     candle_failure_counts[detail] = candle_failure_counts.get(detail, 0) + 1
@@ -844,9 +847,10 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
              if scan_time - setup.meta["confirmed_at"]
              < signal_window(setup.meta["htf"], setup.meta["ltf"])]
     swing_qualified = len({setup.symbol for setup in fresh if setup.meta["htf"] == "4h"})
-    selected = shortlist(fresh)
+    selected = sorted(fresh, key=lambda s: (s.meta["htf"] != "4h", -s.meta["net_tp2"], -s.meta["net_weighted"]))
     audit = {
         "strategy_gate_counts": gate_counts,
+        "swing_gate_counts": swing_gate_counts,
         "candle_failure_counts": candle_failure_counts,
         "pattern_condition_counts": pattern_condition_counts,
         "pattern_condition_rows": pattern_condition_rows,
@@ -869,6 +873,10 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
         rejected.append((setup.symbol, setup.direction, setup.meta["htf"],
                          setup.meta["ltf"], reason, str(detail)[:160]))
     for setup in selected:
+        if len(shortlist(safe)) >= 3:
+            break
+        if any(s.symbol == setup.symbol for s in safe):
+            continue
         try:
             confirmed = pd.Timestamp(setup.meta["confirmed_at"])
             recent_1m, _ = _load(ex, setup.symbol, "1m", 300, 10)
@@ -893,7 +901,8 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
             if last is None or stamp is None:
                 reject(setup, "QUOTE_MISSING", "Ticker last or timestamp unavailable")
                 continue
-            age_ms = int(scan_time.timestamp() * 1000) - int(stamp)
+            quote_time = pd.Timestamp.now(tz="UTC")
+            age_ms = int(quote_time.timestamp() * 1000) - int(stamp)
             if age_ms < 0 or age_ms > 15000:
                 reject(setup, "DATA_STALE", f"Ticker age {age_ms} ms")
                 continue
@@ -905,12 +914,21 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
                     else last <= setup.stop):
                 reject(setup, "SL_HIT_LATEST", "Ticker last crossed stop")
                 continue
-            setup.meta["quote_checked_at"] = scan_time
+            if (last >= setup.tp1 if setup.direction == "long" else last <= setup.tp1) or ((after["high"] >= setup.tp1).any() if setup.direction == "long" else (after["low"] <= setup.tp1).any()):
+                reject(setup, "TP1_HIT", "First target already touched")
+                continue
+            if abs(last - setup.entry) > 0.75 * setup.atr:
+                reject(setup, "EXTENDED", "Live quote too far from entry")
+                continue
+            if quote_time - confirmed >= signal_window(setup.meta["htf"], setup.meta["ltf"]):
+                reject(setup, "EXPIRED", "Signal expired during verification")
+                continue
+            setup.meta["quote_checked_at"] = quote_time
             setup.meta["quote_checked_price"] = last
             safe.append(setup)
         except Exception as error:
             reject(setup, "VERIFICATION_ERROR", type(error).__name__)
-    selected = safe
+    selected = shortlist(safe)
     audit["rejected_by_stop_quote_check"] = len(rejected)
     audit["passed_stop_quote_check"] = len(selected)
     # Retrieve deeper real history only for shortlisted setups, not every scanned coin.

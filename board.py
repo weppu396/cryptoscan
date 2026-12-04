@@ -412,6 +412,34 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
         _live_monitor(monitor_rows, bd.get("venue", exch),
                       cfg_fn(exch, b_top, min_vol, ltf, min_rr, max_stop_atr, risk_pct, equity),
                       proxy, resolve_fn, notify)
+    # Compact decision view: do not present an expired scan as executable.
+    st.subheader("20-second decision")
+    scan_fresh = False
+    if bd and bd.get("scanned_at"):
+        try:
+            scan_age = pd.Timestamp.now(tz="UTC") - pd.Timestamp(bd["scanned_at"])
+            scan_fresh = pd.Timedelta(0) <= scan_age < pd.Timedelta(
+                minutes=chart_minutes(bd.get("ltf", "5m")))
+        except (TypeError, ValueError, KeyError):
+            pass
+    if not scan_fresh:
+        st.warning("WAIT — scan is expired or missing. Rebuild before considering any entry.")
+    elif not board:
+        st.info("WAIT — no confirmed actionable setup in this scan.")
+    else:
+        st.caption("READY = scan-eligible only; verify current quote, stop placement and candle close. Not a win probability.")
+        st.dataframe(pd.DataFrame([{
+            "Decision": "RECHECK",
+            "Market": s.symbol,
+            "Side": s.direction.upper(),
+            "Strategy": s.meta.get("strategy") or s.pattern,
+            "Entry": s.entry,
+            "Stop": s.stop,
+            "TP2": s.tp2,
+            "R to TP2": round(s.rr2, 2),
+            "Reason": "Live price + swing-stop check required",
+        } for s in board[:6]]), hide_index=True, use_container_width=True)
+
     st.subheader("Ready candidates — verify before execution")
     if not board:
         st.info("No actionable candidates in this scan.")

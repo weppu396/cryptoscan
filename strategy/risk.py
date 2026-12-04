@@ -60,7 +60,10 @@ def gate(s, ind_row, cfg) -> tuple[bool, list[str]]:
     return (len(reasons) == 0), reasons
 
 
-def filter_setups(setups, ind, zones_up, zones_dn, cfg, *, zones_at=None):
+def filter_setups(setups, ind, zones_up, zones_dn, cfg, *, zones_at=None, diagnostics=None):
+    def count(reason):
+        if diagnostics is not None:
+            diagnostics[reason] = diagnostics.get(reason, 0) + 1
     out = []
     for s in setups:
         try:
@@ -75,9 +78,12 @@ def filter_setups(setups, ind, zones_up, zones_dn, cfg, *, zones_at=None):
                   and (s.direction != "long" or row["rsi"] <= cfg.regime.rsi_long_max)
                   and (s.direction != "short" or row["rsi"] >= cfg.regime.rsi_short_min))
         if not ok:
+            count("Regime: " + str(why))
             continue
         g_ok, g_why = gate(s, row, cfg)
         if not g_ok:
+            for reason in g_why:
+                count("Risk: " + reason.split(" ")[0])
             continue
         up, down = zones_at(ind.index.get_loc(s.ts)) if zones_at else (zones_up, zones_dn)
         candidates = up if s.direction == "long" else down
@@ -85,5 +91,6 @@ def filter_setups(setups, ind, zones_up, zones_dn, cfg, *, zones_at=None):
         s.score = score_setup(s, row, zone, cfg)
         keep = dict(s.meta or {})
         s.meta = {**keep, **size_position(s.entry, s.stop, cfg.risk.account_equity, cfg)}
+        count("Risk passed")
         out.append(s)
     return out

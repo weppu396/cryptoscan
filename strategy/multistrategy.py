@@ -35,9 +35,13 @@ def _candidate(sym, df, ind, cfg, i, direction, pattern, reason, *, stop=None, q
                  {'candle_q': quality, 'strategy': pattern, 'confirmation': reason})
 
 
-def scan_seven(sym, df, hb, ind, st, zu, zd, cfg, recent=3, *, zones_at=None, extra_targets=()):
+def scan_seven(sym, df, hb, ind, st, zu, zd, cfg, recent=3, *, zones_at=None, extra_targets=(), diagnostics=None, htf_pivots=()):
     """Return deduplicated candidates for the latest `recent` closed bars."""
+    def count(reason):
+        if diagnostics is not None:
+            diagnostics[reason] = diagnostics.get(reason, 0) + 1
     if df is None or len(df) < 220:
+        count("Insufficient indicator history")
         return []
     df = df.sort_index()
     close = df['close'].astype(float); high = df['high'].astype(float)
@@ -90,7 +94,9 @@ def scan_seven(sym, df, hb, ind, st, zu, zd, cfg, recent=3, *, zones_at=None, ex
     swings = find_swings(df, cfg.structure.swing_left, cfg.structure.swing_right)
     valid = []
     for s in out:
+        count("Detected strategy trigger")
         if s is None or not np.isfinite(s.entry) or not np.isfinite(s.stop):
+            count("Invalid stop or entry")
             continue
         i = df.index.get_loc(s.ts)
         sign = 1 if s.direction == 'long' else -1
@@ -107,16 +113,21 @@ def scan_seven(sym, df, hb, ind, st, zu, zd, cfg, recent=3, *, zones_at=None, ex
             levels = sorted(set(levels).union(float(p) for p in extra_targets
                             if np.isfinite(p) and sign * (p - s.entry) > 0),
                             key=lambda p: sign * (p - s.entry))
+        if htf_pivots:
+            levels = sorted(set(levels).union(float(p[1]) for p in htf_pivots if p[0] <= s.ts and p[2] == ("H" if sign == 1 else "L") and sign*(p[1]-s.entry)>0), key=lambda p: sign*(p-s.entry))
         if not levels or sign * (levels[0] - s.entry) / risk < 1.5:
+            count("No structural TP1 at 1.5R before nearest obstacle")
             continue
         tp1 = levels[0]
         tp2 = next((p for p in levels[1:] if sign * (p - s.entry) / risk >= max(3.0, cfg.risk.min_rr)
                     and sign * (p - tp1) >= 0.25 * s.atr), None)
         if tp2 is None:
+            count("No distinct structural TP2 at required R")
             continue
         s.tp1, s.tp2 = tp1, tp2
         s.rr = sign * (tp2 - s.entry) / risk
         s.meta['target_basis'] = 'confirmed opposing LTF swing levels'
         s.reasons.append('Structural targets; intervening levels may impede TP2')
+        count("Structural targets passed")
         valid.append(s)
     return valid

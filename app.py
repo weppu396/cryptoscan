@@ -465,11 +465,13 @@ def _load(ex, sym: str, tf: str, limit: int, min_bars: int = MIN_BARS):
 
 
 def build_cfg(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct, equity):
+    trigger = cap_ltf(ltf)
+    bias_tf = {"3m": "30m", "5m": "1h"}.get(trigger, cap_htf(htf_for(trigger)))
     return replace(
         CFG,
         scan=replace(CFG.scan, exchange=exchange, top_n_symbols=top,
-                     min_quote_vol_24h=min_vol, ltf=cap_ltf(ltf),
-                     htf=cap_htf(htf_for(ltf))),
+                     min_quote_vol_24h=min_vol, ltf=trigger,
+                     htf=bias_tf),
         risk=replace(CFG.risk, min_rr=min_rr, max_stop_atr=max_stop_atr,
                      risk_per_trade_pct=risk_pct, account_equity=equity),
     )
@@ -616,6 +618,7 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
             "bars": bars, "recent": recent_h, "fresh": fresh}
 
     diag["rejection_reasons"] = {}
+    diag["rejection_details"] = []
     watch = []
     for sym in universe:
         df, used_sym = _load(ex, sym, cfg.scan.ltf, bars)
@@ -670,6 +673,7 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
                     reason = s.meta["status_reason"]
                     counts = diag["rejection_reasons"]
                     counts[reason] = counts.get(reason, 0) + 1
+                    diag["rejection_details"].append({"market": s.symbol, "strategy": s.meta.get("strategy", s.pattern), "signal_utc": str(s.ts), "last_candle_utc": str(df.index[-1]), "entry": float(s.entry), "stop": float(s.stop), "tp1": float(s.tp1), "reason": reason})
                     if stt_s != "EXTENDED":
                         continue
                 up, down = zones_at(df.index.get_loc(s.ts))
@@ -1013,9 +1017,8 @@ with st.sidebar:
                      hide_index=True, use_container_width=True)
 
     st.divider()
-    ltf = st.selectbox("Timeframe", ["4h", "1d"] if MODE == "Spot" else ["1h", "4h", "1d"],
-                       index=1)
-    st.caption(f"scan {cap_ltf(ltf)} · bias {cap_htf(htf_for(ltf))} · "
+    ltf = st.selectbox("Timeframe", ["3m", "5m"], index=1)
+    st.caption(f"scan {cap_ltf(ltf)} · bias { {'3m': '30m', '5m': '1h'}[ltf]} · "
                f"{_scan_bars(cap_ltf(ltf))} bars · trigger never slower than 5m")
     st.caption("Universe size is a maximum; only BingX-listed crypto perpetuals (plus XAU/XAG) meeting the selected 24h volume floor qualify.")
     top = st.slider("High-liquidity coins to scan", 10, 100, 100, step=10)

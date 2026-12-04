@@ -664,6 +664,17 @@ def cached_scan(exchange, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
                 s.meta["status"], s.meta["status_reason"] = assess_opportunity(
                     s, df, max_age_bars=min(fresh, 2),
                     timeframe_seconds=chart_minutes(cfg.scan.ltf) * 60)
+                # Older signals are monitoring candidates only, never ready trades.
+                if s.meta["status"] == "EXPIRED":
+                    watch_status, watch_reason = assess_opportunity(
+                        s, df, max_age_bars=min(fresh, int(120 / chart_minutes(cfg.scan.ltf))),
+                        timeframe_seconds=chart_minutes(cfg.scan.ltf) * 60)
+                    if watch_status in OK_STATUS or watch_status == "EXTENDED":
+                        s.meta["status"] = "EXTENDED"
+                        s.meta["status_reason"] = "Older intact setup; fresh confirmation required"
+                    elif watch_status != "EXPIRED":
+                        s.meta["status"] = watch_status
+                        s.meta["status_reason"] = watch_reason
                 s.meta["htf"] = cfg.scan.htf
                 s.meta["ltf"] = cfg.scan.ltf
                 stt_s = s.meta["status"]

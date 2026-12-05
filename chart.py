@@ -69,8 +69,57 @@ def merge_frames(ext_df, int_df, cfg, htf_tf: str, ltf_tf: str) -> StructureFram
     return frame
 
 
+def add_range_reversal_overlay(fig, signal_df, signal_ts, lookback=35):
+    """Draw the exact prior-candle horizontal range used by scan_seven.
+
+    The trigger candle and later candles are excluded, preventing lookahead.
+    Returns True only when sufficient signal-time history is available.
+    """
+    import pandas as pd
+    import numpy as np
+
+    if signal_df is None or signal_ts is None or len(signal_df) < lookback + 1:
+        return False
+    frame = signal_df.sort_index()
+    stamp = pd.Timestamp(signal_ts)
+    try:
+        if frame.index.tz is not None and stamp.tzinfo is None:
+            stamp = stamp.tz_localize(frame.index.tz)
+        elif frame.index.tz is None and stamp.tzinfo is not None:
+            stamp = stamp.tz_localize(None)
+        elif frame.index.tz is not None and stamp.tzinfo is not None:
+            stamp = stamp.tz_convert(frame.index.tz)
+        # Only bars strictly preceding the trigger, never the trigger itself.
+        previous = frame.loc[frame.index < stamp].tail(lookback)
+    except (TypeError, ValueError):
+        return False
+    if len(previous) != lookback:
+        return False
+    upper = float(previous["high"].max())
+    lower = float(previous["low"].min())
+    if not (np.isfinite(upper) and np.isfinite(lower) and upper > lower):
+        return False
+    x_start = previous.index[0]
+    x_end = frame.index[-1]
+    if x_end < stamp:
+        x_end = stamp
+    for price, color, label, shift in (
+        (upper, "#ef6b73", "RANGE HIGH", 12),
+        (lower, "#22c55e", "RANGE LOW", -12),
+    ):
+        fig.add_shape(type="line", xref="x", yref="y",
+                      x0=x_start, x1=x_end, y0=price, y1=price,
+                      line=dict(color=color, width=1.6, dash="dot"))
+        fig.add_annotation(x=x_end, y=price, xref="x", yref="y",
+                           text=label, showarrow=False, xanchor="right",
+                           yshift=shift, font=dict(color=color, size=10),
+                           bgcolor="rgba(15,17,22,0.65)")
+    return True
+
+
 def build(df, cfg, direction, plan=None, chart_tf=None, analysis_df=None,
-          htf_df=None, ltf_df=None, pair=None, bars=chart2.DEFAULT_BARS, symbol=None):
+          htf_df=None, ltf_df=None, pair=None, bars=chart2.DEFAULT_BARS, symbol=None,
+          strategy=None, signal_ts=None):
     adf = analysis_df if analysis_df is not None else df
     htf_tf, ltf_tf = pair if pair else ("30m", "3m")
     frame = merge_frames(htf_df, ltf_df, cfg, htf_tf, ltf_tf)
@@ -85,6 +134,9 @@ def build(df, cfg, direction, plan=None, chart_tf=None, analysis_df=None,
              "stop": plan.get("stop", plan.get("sl")),
              "tp1": plan.get("tp1"), "tp2": plan.get("tp2"),
              "bos_level": plan.get("bos_level"), "bos_time": plan.get("bos_time")}
-    return chart2.build(df, frame, direction, p, mode="analysis", bars=bars,
-                        chart_tf=chart_tf, analysis_df=adf, htf_df=htf_df,
-                        ltf_df=ltf_df, pair=pair, cfg=cfg, frames=frames, symbol=symbol)
+    fig = chart2.build(df, frame, direction, p, mode="analysis", bars=bars,
+                       chart_tf=chart_tf, analysis_df=adf, htf_df=htf_df,
+                       ltf_df=ltf_df, pair=pair, cfg=cfg, frames=frames, symbol=symbol)
+    if strategy == "Range Reversal":
+        add_range_reversal_overlay(fig, ltf_df, signal_ts)
+    return fig

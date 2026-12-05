@@ -147,7 +147,7 @@ def section(title: str, sub: str = "") -> None:
         st.caption(sub)
 
 
-def live_label(text: str = "live · 30s refresh") -> None:
+def live_label(text: str = "live prices · browser refresh every 30s") -> None:
     st.markdown(
         f'<div class="live-bar"><span class="dot"></span>'
         f'<span class="live-lbl">{text}</span></div>',
@@ -156,16 +156,43 @@ def live_label(text: str = "live · 30s refresh") -> None:
 
 
 def marquee(rows: list[dict]) -> None:
-    if not rows:
-        st.caption("Live prices unavailable.")
-        return
-    items = "".join(
-        f'<span class="mq"><b>{r["symbol"]}</b> ${r["price"]:,.6g} '
-        f'<span class="{"up" if r["chg"] >= 0 else "dn"}">'
-        f'{r["chg"]:+.2f}%</span></span>'
-        for r in rows
-    )
-    st.markdown(
-        f'<div class="mq-wrap"><div class="mq-track">{items}{items}</div></div>',
-        unsafe_allow_html=True,
-    )
+    """Browser-side price refresh: no Streamlit rerun or chart remount."""
+    import json
+    import streamlit.components.v1 as components
+
+    initial = json.dumps(rows).replace("<", "\\u003c")
+    html = """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;background:#08090b;color:#e7eaf0;font:12px system-ui,sans-serif;overflow:hidden}
+.wrap{overflow:hidden;white-space:nowrap;border:1px solid #1f2430;border-radius:8px;padding:10px 0}
+.track{display:inline-block;white-space:nowrap;animation:move 65s linear infinite}
+.item{display:inline-block;margin:0 20px}.item b{color:#e7eaf0}.up{color:#16c784}.dn{color:#ea3943}
+@keyframes move{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+</style></head><body><div class="wrap"><div class="track" id="ticker"></div></div>
+<script>
+const initial=__INITIAL__;
+const root=document.getElementById('ticker');
+function render(rows){
+ if(!Array.isArray(rows)||!rows.length)return;
+ const part=rows.map(r=>{
+  const sym=String(r.symbol||'').replace(/[^A-Za-z0-9]/g,'');
+  const p=Number(r.price),c=Number(r.chg);
+  if(!Number.isFinite(p)||!Number.isFinite(c))return '';
+  return '<span class="item"><b>'+sym+'</b> $'+p.toLocaleString('en-US',{maximumSignificantDigits:6})+
+   ' <span class="'+(c>=0?'up':'dn')+'">'+(c>=0?'+':'')+c.toFixed(2)+'%</span></span>';
+ }).join('');
+ root.innerHTML=part+part;
+}
+render(initial);
+async function refresh(){
+ try{
+  const url='https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=24&page=1&price_change_percentage=24h';
+  const response=await fetch(url,{cache:'no-store'});
+  if(!response.ok) return;
+  const data=await response.json();
+  render(data.filter(r=>r.current_price!=null).map(r=>({symbol:r.symbol,price:r.current_price,chg:r.price_change_percentage_24h||0})));
+ }catch(e){/* Preserve last good prices on network/rate-limit failures. */}
+}
+setInterval(refresh,30000);
+</script></body></html>""".replace("__INITIAL__", initial)
+    components.html(html, height=48, scrolling=False)

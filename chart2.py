@@ -466,8 +466,8 @@ def build(df, frame, direction, plan=None, mode="analysis", layers=None,
                         yshift=7 if layer == Layer.EXTERNAL else -7,
                         text=f"<b>{layer_name} {tf} {break_side.upper()} {event_type}</b>"
                              f" · {row['level']:,.10g}{history_text}",
-                        showarrow=False, bgcolor=BG, bordercolor=col_line,
-                        borderwidth=1, borderpad=4, font=dict(color=col_line, size=11),
+                        showarrow=False, bgcolor="rgba(15,17,22,0.16)", bordercolor=col_line,
+                        borderwidth=1, borderpad=2, font=dict(color=col_line, size=10),
                     )
                 if wick_time in hist.index and np.isclose(
                         hist.at[wick_time, wick_column], row["level"], rtol=1e-10, atol=0):
@@ -527,8 +527,8 @@ def build(df, frame, direction, plan=None, mode="analysis", layers=None,
             xref="x", yref="y", xanchor="right", yanchor="top", yshift=-7,
             text=f"<b>LTF {ltf_label} setup BOS</b> · {setup_level:,.10g}"
                  + (" · origin unverified" if not already_drawn and origin is None else ""),
-            showarrow=False, bgcolor=BG, bordercolor=LTF_LINE, borderwidth=1,
-            borderpad=4, font=dict(color=LTF_LINE, size=11),
+            showarrow=False, bgcolor="rgba(15,17,22,0.16)", bordercolor=LTF_LINE, borderwidth=1,
+            borderpad=2, font=dict(color=LTF_LINE, size=10),
         )
         legend_rows.append(f'<span style="color:{LTF_LINE}">Setup {ltf_label} BOS</span>'
                            f" · {setup_level:,.10g}")

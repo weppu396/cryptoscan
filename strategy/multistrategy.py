@@ -80,7 +80,12 @@ def scan_seven(sym, df, hb, ind, st, zu, zd, cfg, recent=3, *, zones_at=None, ex
                 out.append(_candidate(sym,df,ind,cfg,i,direction,'Momentum Breakout','20-bar breakout with above-average volume',stop=(upper.iloc[i]-a if sign==1 else lower.iloc[i]+a)))
             # Range reversal: weak trend, wick tests prior range boundary, closes back inside.
             if trend<22 and (low.iloc[i]<range_lo.iloc[i] and p>range_lo.iloc[i] and rs<48 if sign==1 else high.iloc[i]>range_hi.iloc[i] and p<range_hi.iloc[i] and rs>52):
-                out.append(_candidate(sym,df,ind,cfg,i,direction,'Range Reversal','Range boundary rejection in low ADX'))
+                from strategy.range_geometry import detect_range
+                # A historical 35-bar extreme alone is not proof of a range.
+                # Require two confirmed touches on each reasonably parallel edge.
+                channel = detect_range(df.iloc[i-35:i])
+                if channel is not None:
+                    out.append(_candidate(sym,df,ind,cfg,i,direction,'Range Reversal','Confirmed range/channel rejection in low ADX'))
             # Liquidity sweep: prior 20-bar extreme swept, reclaimed on close.
             if bias != ('down' if sign==1 else 'up') and v>=0.8 and (low.iloc[i]<lower.iloc[i]-0.05*a and p>lower.iloc[i] if sign==1 else high.iloc[i]>upper.iloc[i]+0.05*a and p<upper.iloc[i]):
                 out.append(_candidate(sym,df,ind,cfg,i,direction,'Liquidity Sweep','Prior swing extreme swept and reclaimed'))

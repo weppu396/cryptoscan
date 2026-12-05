@@ -52,6 +52,18 @@ small, .stCaption, [data-testid="stCaptionContainer"]{color:var(--mut)!important
 .pill.dn{border-color:rgba(234,57,67,.35);color:var(--dn);background:rgba(234,57,67,.09);}
 .pill.warn{border-color:rgba(240,185,11,.35);color:var(--warn);background:rgba(240,185,11,.09);}
 
+/* Keep existing charts readable while Streamlit marks elements stale on reruns.
+   This affects presentation only; it does not prevent a chart from being rebuilt. */
+[data-testid="stPlotlyChart"],
+[data-testid="stPlotlyChart"] [data-stale="true"],
+[data-testid="stPlotlyChart"][data-stale="true"],
+[data-testid="stElementContainer"]:has([data-testid="stPlotlyChart"])[data-stale="true"],
+[data-testid="stElementContainer"]:has([data-testid="stPlotlyChart"]) [data-stale="true"] {
+  opacity: 1 !important;
+  filter: none !important;
+  transition: none !important;
+}
+
 /* live strip */
 .live-bar{display:flex;align-items:center;gap:9px;margin:0 0 8px 2px;}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--up);

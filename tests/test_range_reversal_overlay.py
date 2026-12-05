@@ -1,7 +1,6 @@
-"""Range Reversal chart overlay: strategy isolation and signal-time safety."""
+"""Range Reversal overlay regression tests."""
 import pandas as pd
 import plotly.graph_objects as go
-
 from chart import add_range_reversal_overlay
 
 
@@ -10,28 +9,37 @@ def _candles():
     return pd.DataFrame({"high": [110.0] * 50, "low": [90.0] * 50}, index=idx)
 
 
-def test_range_overlay_uses_only_35_preceding_candles():
+def _fig(df):
+    fig = go.Figure()
+    fig.update_layout(xaxis=dict(range=[df.index[42], df.index[-1] + pd.Timedelta(minutes=20)]),
+                      yaxis=dict(range=[94, 106], autorange=False))
+    return fig
+
+
+def test_both_boundaries_visible_despite_fixed_axes():
     df = _candles()
     signal_ts = df.index[40]
-    df.loc[df.index[40:], "high"] = 999.0
-    df.loc[df.index[40:], "low"] = 1.0
-    fig = go.Figure()
+    df.loc[df.index[40]:, "high"] = 999.0
+    df.loc[df.index[40]:, "low"] = 1.0
+    fig = _fig(df)
     assert add_range_reversal_overlay(fig, df, signal_ts)
-    assert len(fig.layout.shapes) == 2
-    assert {float(s.y0) for s in fig.layout.shapes} == {90.0, 110.0}
-    assert all(s.line.dash == "dot" for s in fig.layout.shapes)
-    assert all(s.x0 == df.index[5] for s in fig.layout.shapes)
+    assert len(fig.data) == 2
+    assert {float(t.y[0]) for t in fig.data} == {90.0, 110.0}
+    assert all(t.line.dash == "dot" for t in fig.data)
+    assert fig.layout.yaxis.range[0] < 90.0
+    assert fig.layout.yaxis.range[1] > 110.0
+    assert {a.text.split()[1] for a in fig.layout.annotations} == {"HIGH", "LOW"}
 
 
-def test_range_overlay_requires_full_prior_history():
+def test_requires_full_pre_signal_history():
     df = _candles()
-    fig = go.Figure()
+    fig = _fig(df)
     assert not add_range_reversal_overlay(fig, df, df.index[20])
-    assert len(fig.layout.shapes) == 0
+    assert len(fig.data) == 0
 
 
-def test_range_overlay_rejects_flat_invalid_range():
+def test_invalid_range_draws_nothing():
     df = _candles()
     df["low"] = df["high"]
-    fig = go.Figure()
+    fig = _fig(df)
     assert not add_range_reversal_overlay(fig, df, df.index[40])

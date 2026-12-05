@@ -70,13 +70,14 @@ def merge_frames(ext_df, int_df, cfg, htf_tf: str, ltf_tf: str) -> StructureFram
 
 
 def add_range_reversal_overlay(fig, signal_df, signal_ts, lookback=35):
-    """Draw the exact prior-candle horizontal range used by scan_seven.
+    """Show signal-time 35-bar boundaries in the visible price-chart viewport.
 
-    The trigger candle and later candles are excluded, preventing lookahead.
-    Returns True only when sufficient signal-time history is available.
+    Uses only candles preceding the trigger (same 35-bar window as scan_seven).
+    Extends the historical levels to the right for context, not as new signals.
     """
     import pandas as pd
     import numpy as np
+    import plotly.graph_objects as go
 
     if signal_df is None or signal_ts is None or len(signal_df) < lookback + 1:
         return False
@@ -89,7 +90,6 @@ def add_range_reversal_overlay(fig, signal_df, signal_ts, lookback=35):
             stamp = stamp.tz_localize(None)
         elif frame.index.tz is not None and stamp.tzinfo is not None:
             stamp = stamp.tz_convert(frame.index.tz)
-        # Only bars strictly preceding the trigger, never the trigger itself.
         previous = frame.loc[frame.index < stamp].tail(lookback)
     except (TypeError, ValueError):
         return False
@@ -99,21 +99,36 @@ def add_range_reversal_overlay(fig, signal_df, signal_ts, lookback=35):
     lower = float(previous["low"].min())
     if not (np.isfinite(upper) and np.isfinite(lower) and upper > lower):
         return False
-    x_start = previous.index[0]
-    x_end = frame.index[-1]
-    if x_end < stamp:
-        x_end = stamp
-    for price, color, label, shift in (
-        (upper, "#ef6b73", "RANGE HIGH", 12),
-        (lower, "#22c55e", "RANGE LOW", -12),
+
+    # chart2 fixes both axes to a short recent window; the old shape coordinates
+    # were frequently outside that window, leaving just one clipped label.
+    x_range = fig.layout.xaxis.range
+    if not x_range or len(x_range) != 2:
+        return False
+    left, right = pd.Timestamp(x_range[0]), pd.Timestamp(x_range[1])
+    for name, price, color in (
+        ("RANGE HIGH", upper, "#ef6b73"),
+        ("RANGE LOW", lower, "#22c55e"),
     ):
-        fig.add_shape(type="line", xref="x", yref="y",
-                      x0=x_start, x1=x_end, y0=price, y1=price,
-                      line=dict(color=color, width=1.6, dash="dot"))
-        fig.add_annotation(x=x_end, y=price, xref="x", yref="y",
-                           text=label, showarrow=False, xanchor="right",
-                           yshift=shift, font=dict(color=color, size=10),
-                           bgcolor="rgba(15,17,22,0.65)")
+        # A Scatter line is drawn on the primary price axis, not on the AVP gutter.
+        fig.add_trace(go.Scatter(
+            x=[left, right], y=[price, price], mode="lines",
+            line=dict(color=color, width=2, dash="dot"),
+            name=name, showlegend=False, hovertemplate=f"{name}: %{{y:.6g}}<extra></extra>",
+        ))
+        fig.add_annotation(x=0.985, xref="paper", y=price, yref="y",
+                           text=f"{name} {price:,.6g}", showarrow=False,
+                           xanchor="right", yanchor="middle",
+                           font=dict(color=color, size=11),
+                           bgcolor="rgba(15,17,22,0.85)")
+    # Ensure BOTH boundaries remain visible even when chart2's fixed y-range
+    # is centered on current candles far from the historical signal.
+    yr = fig.layout.yaxis.range
+    if yr and len(yr) == 2:
+        lo = min(float(yr[0]), lower)
+        hi = max(float(yr[1]), upper)
+        pad = max((hi - lo) * 0.035, max(abs(hi), 1.0) * 1e-5)
+        fig.update_yaxes(range=[lo - pad, hi + pad], autorange=False)
     return True
 
 

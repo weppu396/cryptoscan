@@ -1330,21 +1330,23 @@ if MODE == "Trade":
             button = "Run 4h swing scan" if swing_only else "Run scan"
             results_key = "swing_only_results" if swing_only else "swing_first_results"
             if st.button(button, type="primary"):
-                st.session_state.pop(results_key, None)
                 try:
                     with st.spinner("Checking closed candles and structural targets…"):
-                        st.session_state[results_key] = cached_shortlist(
+                        # Keep the previous completed scan visible if this scan fails.
+                        new_results = cached_shortlist(
                             exch, top, min_vol, max_stop_atr, risk_pct, equity,
                             proxy.strip() or None, swing_only=swing_only)
+                    st.session_state[results_key] = new_results
                 except Exception as e:
-                    st.error(f"Shortlist unavailable: {e}")
+                    st.error(f"Shortlist unavailable: {e}; previous scan retained.")
             if results_key in st.session_state:
                 from strategy.shortlist import signal_window
 
                 venue, coins, complete, swing_checked, swing_qualified, scan_time, rows, rejected, audit = st.session_state[results_key]
+                # Preserve the completed scan's membership until the next manual scan.
+                # Freshness is evaluated separately; expired cards remain inspectable.
                 now = pd.Timestamp.now(tz="UTC")
-                rows = [(s, candles) for s, candles in rows
-                        if now - s.meta["confirmed_at"] < signal_window(s.meta["htf"], s.meta["ltf"])]
+                rows = list(rows)
                 st.caption(f"{venue} · {coins} symbols · {complete} timeframe pairs loaded · "
                            f"scan ended {scan_time:%H:%M:%S} UTC")
                 st.caption(f"4h / 30m: {swing_checked}/{coins} pairs loaded · "
@@ -1446,7 +1448,10 @@ if MODE == "Trade":
                         last_bucket = bucket
                     with st.expander(f"{bucket} · {s.symbol} · {s.direction.upper()} · "
                                      f"{m['strategy']} · {m['net_tp2']:.2f}R net to TP2"):
-                        st.write(f"**Timeframes** {m['htf']} / {m['ltf']} · **Status** {m['status']} · {m['status_reason']}")
+                        expired = now - pd.Timestamp(m["confirmed_at"]) >= signal_window(m["htf"], m["ltf"])
+                        if expired:
+                            st.warning("EXPIRED — saved scan snapshot for review only; not an actionable live signal.")
+                        st.write(f"**Timeframes** {m['htf']} / {m['ltf']} · **Status at scan** {m['status']} · {m['status_reason']}")
                         st.write(f"**Entry** {s.entry:,.9g} · **Stop** {s.stop:,.9g} · "
                                  f"**TP1** {s.tp1:,.9g} ({m['net_tp1']:.2f}R net) · "
                                  f"**TP2** {s.tp2:,.9g} ({m['net_tp2']:.2f}R net) · "

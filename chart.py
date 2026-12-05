@@ -70,14 +70,10 @@ def merge_frames(ext_df, int_df, cfg, htf_tf: str, ltf_tf: str) -> StructureFram
 
 
 def add_range_reversal_overlay(fig, signal_df, signal_ts, lookback=35):
-    """Show signal-time 35-bar boundaries in the visible price-chart viewport.
-
-    Uses only candles preceding the trigger (same 35-bar window as scan_seven).
-    Extends the historical levels to the right for context, not as new signals.
-    """
+    """Draw confirmed horizontal/slanted channel only for Range Reversal."""
     import pandas as pd
-    import numpy as np
     import plotly.graph_objects as go
+    from strategy.range_geometry import detect_range
 
     if signal_df is None or signal_ts is None or len(signal_df) < lookback + 1:
         return False
@@ -95,40 +91,47 @@ def add_range_reversal_overlay(fig, signal_df, signal_ts, lookback=35):
         return False
     if len(previous) != lookback:
         return False
-    upper = float(previous["high"].max())
-    lower = float(previous["low"].min())
-    if not (np.isfinite(upper) and np.isfinite(lower) and upper > lower):
+    geometry = detect_range(previous)
+    if geometry is None:
         return False
+    xr = fig.layout.xaxis.range
+    if not xr or len(xr) != 2:
+        return False
+    left, right = pd.Timestamp(xr[0]), pd.Timestamp(xr[1])
+    # Convert bar-index slope into time slope; chart may be 3m, 5m or 30m.
+    step = (previous.index[-1] - previous.index[0]) / (len(previous)-1)
+    if step <= pd.Timedelta(0):
+        return False
+    origin = previous.index[0]
+    def price_at(start, end, at):
+        bar = (at - origin) / step
+        return start + (end-start)*float(bar)/(len(previous)-1)
 
-    # chart2 fixes both axes to a short recent window; the old shape coordinates
-    # were frequently outside that window, leaving just one clipped label.
-    x_range = fig.layout.xaxis.range
-    if not x_range or len(x_range) != 2:
-        return False
-    left, right = pd.Timestamp(x_range[0]), pd.Timestamp(x_range[1])
-    for name, price, color in (
-        ("RANGE HIGH", upper, "#ef6b73"),
-        ("RANGE LOW", lower, "#22c55e"),
+    y_values = []
+    for name, start, end, color in (
+        ("RANGE HIGH", geometry[0], geometry[1], "#ef6b73"),
+        ("RANGE LOW", geometry[2], geometry[3], "#22c55e"),
     ):
-        # A Scatter line is drawn on the primary price axis, not on the AVP gutter.
+        yl, yr = price_at(start, end, left), price_at(start, end, right)
+        # Do not extend slopes indefinitely: visible-only projection is
+        # explanatory, while actual detection remains frozen at signal time.
         fig.add_trace(go.Scatter(
-            x=[left, right], y=[price, price], mode="lines",
+            x=[left, right], y=[yl, yr], mode="lines",
             line=dict(color=color, width=2, dash="dot"),
-            name=name, showlegend=False, hovertemplate=f"{name}: %{{y:.6g}}<extra></extra>",
-        ))
-        fig.add_annotation(x=0.985, xref="paper", y=price, yref="y",
-                           text=f"{name} {price:,.6g}", showarrow=False,
+            name=name, showlegend=False,
+            hovertemplate=f"{name}: %{{y:.6g}}<extra></extra>"))
+        y_values.extend([yl, yr])
+        fig.add_annotation(x=0.985, xref="paper", y=yr, yref="y",
+                           text=f"{name} {yr:,.6g}", showarrow=False,
                            xanchor="right", yanchor="middle",
                            font=dict(color=color, size=11),
                            bgcolor="rgba(15,17,22,0.85)")
-    # Ensure BOTH boundaries remain visible even when chart2's fixed y-range
-    # is centered on current candles far from the historical signal.
-    yr = fig.layout.yaxis.range
-    if yr and len(yr) == 2:
-        lo = min(float(yr[0]), lower)
-        hi = max(float(yr[1]), upper)
-        pad = max((hi - lo) * 0.035, max(abs(hi), 1.0) * 1e-5)
-        fig.update_yaxes(range=[lo - pad, hi + pad], autorange=False)
+    yrange = fig.layout.yaxis.range
+    if yrange and len(yrange) == 2:
+        lo = min(float(yrange[0]), *y_values)
+        hi = max(float(yrange[1]), *y_values)
+        pad = max((hi-lo)*.035, max(abs(hi), 1)*1e-5)
+        fig.update_yaxes(range=[lo-pad, hi+pad], autorange=False)
     return True
 
 

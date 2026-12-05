@@ -148,7 +148,8 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                         st.caption("Live candle feed unavailable; displaying last snapshot.")
                     fig = chart.build(history, cfg, s.direction, plan,
                                       chart_tf=ctf, analysis_df=cdf, htf_df=htf_df,
-                                      ltf_df=ltf_df, pair=pair, symbol=s.symbol)
+                                      ltf_df=ltf_df, pair=pair, symbol=s.symbol,
+                                      strategy=s.meta.get("strategy"), signal_ts=s.ts)
                     price = float(history["close"].iloc[-1])
                     try:
                         ticker = ex.fetch_ticker(s.symbol)

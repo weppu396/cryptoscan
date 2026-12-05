@@ -64,6 +64,24 @@ small, .stCaption, [data-testid="stCaptionContainer"]{color:var(--mut)!important
   transition: none !important;
 }
 
+/* Streamlit marks old elements stale while a new run is being delivered.
+   Keep chart-containing wrappers visible, including custom chart iframes.
+   This is visual stabilization only; it cannot prevent component remounts. */
+[data-testid="stElementContainer"]:has(iframe)[data-stale],
+[data-testid="stElementContainer"]:has(iframe) [data-stale],
+[data-testid="stElementContainer"]:has([data-testid="stPlotlyChart"])[data-stale],
+[data-testid="stElementContainer"]:has([data-testid="stPlotlyChart"]) [data-stale],
+[data-testid="stVerticalBlock"]:has([data-testid="stPlotlyChart"])[data-stale],
+[data-testid="stVerticalBlock"]:has(iframe)[data-stale],
+[data-testid="stCustomComponentV1"][data-stale],
+[data-testid="stCustomComponentV1"] [data-stale],
+[data-testid="stCustomComponentV1"] iframe,
+iframe[data-stale] {
+  opacity: 1 !important;
+  filter: none !important;
+  transition: none !important;
+}
+
 /* live strip */
 .live-bar{display:flex;align-items:center;gap:9px;margin:0 0 8px 2px;}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--up);

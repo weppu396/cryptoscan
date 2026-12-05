@@ -1131,8 +1131,8 @@ def _strip() -> None:
     ui.marquee(market.ticker_rows(24))
 
 
-if HAS_FRAGMENT:
-    _strip = st.fragment(run_every="30s")(_strip)
+# Avoid periodic server reruns that show RUNNING over charts.
+# The ticker still animates; values refresh on a user-triggered rerun.
 _strip()
 
 ov = market.overview()

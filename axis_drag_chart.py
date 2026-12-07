@@ -195,9 +195,6 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
           svg.appendChild(line);});}
       // Plotly tools and custom drawing are mutually exclusive only while
       // dragging; selecting either toolbar changes the active pointer owner.
-      plot.on('plotly_relayout',event=>{
-        if(event.dragmode==='pan'||event.dragmode==='zoom')setMode('');
-      });
       // Return control to Plotly when a zoom/pan modebar tool is selected.
       root.addEventListener('pointerdown',e=>{
         if(e.target.closest('.modebar'))setMode('');
@@ -270,6 +267,7 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
       }
       Plotly.newPlot(plot,data.data,data.layout,cfg).then(()=>{
         zones();attach(price,'yaxis');attach(time,'xaxis');crosshair();drawRays();paintQuote();
+        setMode('');
         plot.on('plotly_relayout',()=>{saveView();zones();drawRays();paintQuote();});
         plot.on('plotly_afterplot',()=>{drawRays();paintQuote();});
         window.addEventListener('resize',()=>Plotly.Plots.resize(plot).then(()=>{zones();drawRays();}));

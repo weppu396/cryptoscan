@@ -17,9 +17,9 @@ def test_shortlist_prioritizes_swing_and_ranks_by_net_reward_to_risk():
     rows += [row(f"D{i}/USDT", "30m", 95 - i) for i in range(8)]
     rows.append(row("S0/USDT", "1h", 100))
     selected = research.shortlist(rows)
-    assert len(selected) == 3
-    assert sum(s.meta["htf"] == "4h" for s in selected) == 3
-    assert [s.symbol for s in selected] == ["S0/USDT", "S1/USDT", "S2/USDT"]
+    assert len(selected) == 6
+    assert sum(s.meta["htf"] == "4h" for s in selected) == 4
+    assert [s.symbol for s in selected] == ["S0/USDT", "S1/USDT", "S2/USDT", "S3/USDT", "D0/USDT", "D1/USDT"]
 
 
 def test_channel_uses_structural_boundaries_and_rejects_a_broken_channel():
@@ -94,7 +94,7 @@ def test_previous_swing_signal_remains_eligible_until_stop_or_target(monkeypatch
     now = pd.Timestamp("2026-01-02", tz="UTC")
     low_index = pd.date_range(end=now - pd.Timedelta(minutes=30), periods=80, freq="30min")
     high_index = pd.date_range(end=now - pd.Timedelta(hours=4), periods=80, freq="4h")
-    low = pd.DataFrame(dict(open=100.0, high=101.0, low=99.5, close=100.0), index=low_index)
+    low = pd.DataFrame(dict(open=100.0, high=101.0, low=99.5, close=100.0, volume=1000.0), index=low_index)
     high = low.set_axis(high_index)
     signal = low.index[-2]
     monkeypatch.setattr(research, "run", lambda *args: SimpleNamespace(state_at=lambda *_: "up"))

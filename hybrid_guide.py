@@ -41,6 +41,7 @@ def render_guide(pattern=None):
 <text x="28" y="395" fill="#ff7088" font-family="Arial" font-size="16">RED = structural stop-loss</text>
 <text x="28" y="422" fill="#2ddf9a" font-family="Arial" font-size="16">GREEN = structural take-profit</text>
 </svg>"""
-        components.html(svg, height=450, scrolling=False)
+        responsive = svg.replace('width="900" height="440"', 'width="100%" height="auto"')
+        components.html(responsive, height=450, scrolling=False)
         st.caption(f"{name} · educational schematic, not a live chart")
         st.caption("Trend: confirm HTF direction, retest and LTF structure. Reversal: confirm HTF zone, sweep/rejection and LTF structure shift. Volume, RSI and divergence improve quality but are not mandatory.")

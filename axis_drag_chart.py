@@ -22,15 +22,15 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     removed.update(("lasso2d", "select2d"))
     config["modeBarButtonsToRemove"] = sorted(removed)
     config["modeBarButtons"] = [[button for button in group if button not in ("lasso2d", "select2d")] for group in config.get("modeBarButtons", [])] if config.get("modeBarButtons") else config.get("modeBarButtons")
-    fig.update_layout(dragmode="zoom")
+    fig.update_layout(dragmode="pan")
     spec = json.dumps(fig.to_plotly_json(), cls=plotly.utils.PlotlyJSONEncoder)
     live_symbol = str(kwargs.get("live_symbol") or "").upper().replace("/", "").split(":")[0]
     parts = str(fig.layout.uirevision or "").split("|")
     ray_key = "cryptoscan:rays:" + str(key or fig.layout.uirevision or "chart")
     view_key = "cryptoscan:view:" + str(key or fig.layout.uirevision or "chart")
     html = """<!doctype html><html><head><meta charset="utf-8">
-    <style>html,body{margin:0;background:#0f1116;overflow:hidden}
-    #root{width:100%;height:100%;position:relative}
+    <style>html,body{margin:0;width:100%;height:100%;background:#0f1116;overflow:hidden}
+    #root{width:100%;height:100vh;position:relative}
     #plot{width:100%;height:100%}
     .axis-hit{position:absolute;z-index:12;background:transparent;touch-action:none;cursor:ns-resize}
     #time-hit{cursor:ew-resize}
@@ -51,7 +51,8 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     #ray-layer{position:absolute;inset:0;width:100%;height:100%;z-index:10;pointer-events:none}
     /* Plotly controls must remain clickable even when the drawing SVG is active. */
     .modebar-container{z-index:31!important;pointer-events:auto!important}
-    </style></head><body><div id="root"><div id="plot"></div><div id="quote-line"></div><div id="quote-label"></div><div id="quote-status"></div><svg id="ray-layer"></svg><div id="ray-tools"><button id="tool-pan">✋ Pan</button><button id="tool-zoom">⌕ Zoom</button><button id="ray-add">↦ Ray</button><button id="zone-add">▭ Zone</button><button id="ray-edit">Adjust</button><button id="ray-delete">Delete selected</button></div>
+    .modebar-btn{pointer-events:auto!important}
+    </style></head><body><div id="root"><div id="plot"></div><div id="quote-line"></div><div id="quote-label"></div><div id="quote-status"></div><svg id="ray-layer"></svg><div id="ray-tools"><button id="ray-add">↦ Ray</button><button id="zone-add">▭ Zone</button><button id="ray-edit">Adjust</button><button id="ray-delete">Delete selected</button></div>
     <div id="price-hit" class="axis-hit" aria-label="Drag to scale price"></div>
     <div id="time-hit" class="axis-hit" aria-label="Drag to scale time"></div><div id="cross-h"></div><div id="cross-v"></div><div id="cross-price"></div></div>
     <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
@@ -104,6 +105,7 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
       // Stream live trades when permitted by the browser/network; REST polling
       // remains the fallback. No Streamlit rerun or chart remount is involved.
       if(liveSymbol){
+        quoteStatus.textContent='Connecting live price · '+liveSymbol;
         let stream=null;
         try{
           stream=new WebSocket('wss://stream.binance.com:9443/ws/'+liveSymbol.toLowerCase()+'@trade');
@@ -200,15 +202,6 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
       root.addEventListener('pointerdown',e=>{
         if(e.target.closest('.modebar'))setMode('');
       },true);
-      function setNavigation(which){
-        setMode('');
-        Plotly.relayout(plot,{'dragmode':which});
-        document.getElementById('tool-pan').style.background=which==='pan'?'#7543ad':'';
-        document.getElementById('tool-zoom').style.background=which==='zoom'?'#7543ad':'';
-      }
-      document.getElementById('tool-pan').onclick=()=>setNavigation('pan');
-      document.getElementById('tool-zoom').onclick=()=>setNavigation('zoom');
-      plot.addEventListener('click',()=>{});
       document.getElementById('ray-add').onclick=()=>setMode(mode==='add'?'':'add');
       document.getElementById('zone-add').onclick=()=>setMode(mode==='zone'?'':'zone');
       document.getElementById('ray-edit').onclick=()=>setMode(mode==='edit'?'':'edit');
@@ -278,7 +271,7 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
       Plotly.newPlot(plot,data.data,data.layout,cfg).then(()=>{
         zones();attach(price,'yaxis');attach(time,'xaxis');crosshair();drawRays();paintQuote();
         setMode('');
-        setNavigation('pan');
+        Plotly.relayout(plot,{'dragmode':'pan'});
         plot.on('plotly_relayout',()=>{saveView();zones();drawRays();paintQuote();});
         plot.on('plotly_afterplot',()=>{drawRays();paintQuote();});
         window.addEventListener('resize',()=>Plotly.Plots.resize(plot).then(()=>{zones();drawRays();}));

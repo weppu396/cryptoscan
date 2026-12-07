@@ -49,6 +49,8 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     #quote-line{position:absolute;z-index:9;pointer-events:none;display:none;border-top:1px dashed #22b8cf}
     #quote-label{position:absolute;z-index:14;pointer-events:none;display:none;color:#22b8cf;background:#10242a;font:12px sans-serif;padding:2px}
     #ray-layer{position:absolute;inset:0;width:100%;height:100%;z-index:10;pointer-events:none}
+    /* Plotly controls must remain clickable even when the drawing SVG is active. */
+    .modebar-container{z-index:31!important;pointer-events:auto!important}
     </style></head><body><div id="root"><div id="plot"></div><div id="quote-line"></div><div id="quote-label"></div><div id="quote-status"></div><svg id="ray-layer"></svg><div id="ray-tools"><button id="ray-add">↦ Ray</button><button id="zone-add">▭ Zone</button><button id="ray-edit">Adjust</button><button id="ray-delete">Delete selected</button></div>
     <div id="price-hit" class="axis-hit" aria-label="Drag to scale price"></div>
     <div id="time-hit" class="axis-hit" aria-label="Drag to scale time"></div><div id="cross-h"></div><div id="cross-v"></div><div id="cross-price"></div></div>
@@ -73,6 +75,7 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
       }
       async function pollQuote(){
         if(quoteBusy||!liveSymbol||document.hidden)return;
+        if(latestQuote&&Date.now()-latestQuote.ts<7000)return;
         quoteBusy=true;
         try{
           const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),3000);
@@ -98,7 +101,26 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
           quoteLine.style.display='none';quoteLabel.style.display='none';
         }finally{quoteBusy=false;}
       }
-      if(liveSymbol){pollQuote();setInterval(pollQuote,5000);}
+      // Stream live trades when permitted by the browser/network; REST polling
+      // remains the fallback. No Streamlit rerun or chart remount is involved.
+      if(liveSymbol){
+        let stream=null;
+        try{
+          stream=new WebSocket('wss://stream.binance.com:9443/ws/'+liveSymbol.toLowerCase()+'@trade');
+          stream.onmessage=event=>{
+            try{
+              const trade=JSON.parse(event.data),value=Number(trade.p);
+              if(Number.isFinite(value)&&value>0){
+                latestQuote={price:value,ts:Date.now()};paintQuote();
+                quoteStatus.textContent='LIVE · Binance trades · '+new Date().toLocaleTimeString();
+                quoteStatus.style.color='#22b8cf';
+              }
+            }catch(e){}
+          };
+          stream.onerror=()=>{quoteStatus.textContent='Live trade stream unavailable · checking REST';};
+        }catch(e){}
+        pollQuote();setInterval(pollQuote,5000);
+      }
       // Restore user-controlled axis ranges when Streamlit replaces the iframe.
       try {
         const saved=JSON.parse(sessionStorage.getItem(viewKey)||'null');
@@ -171,6 +193,11 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
           const line=document.createElementNS('http://www.w3.org/2000/svg','line');
           for(const [k,v] of Object.entries({x1:x._offset+Math.max(0,a),x2:x._offset+x._length,y1:y._offset+b,y2:y._offset+b,stroke:'#a855f7','stroke-width':i===selected?3:1.7}))line.setAttribute(k,v);
           svg.appendChild(line);});}
+      // Plotly tools and custom drawing are mutually exclusive only while
+      // dragging; selecting either toolbar changes the active pointer owner.
+      plot.on('plotly_relayout',event=>{
+        if(event.dragmode==='pan'||event.dragmode==='zoom')setMode('');
+      });
       // Return control to Plotly when a zoom/pan modebar tool is selected.
       root.addEventListener('pointerdown',e=>{
         if(e.target.closest('.modebar'))setMode('');

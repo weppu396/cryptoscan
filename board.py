@@ -188,7 +188,8 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                         quote = float(ticker["last"])
                         if not math.isfinite(quote) or quote <= 0:
                             raise ValueError("Invalid quote")
-                        st.caption(f"LIVE FEED · {s.symbol} · {quote:.8g} · {pd.Timestamp.now(tz=\'UTC\'):%H:%M:%S} UTC · 5s polling")
+                        feed_time = pd.Timestamp.now(tz="UTC")
+                        st.caption(f"LIVE FEED · {s.symbol} · {quote:.8g} · {feed_time:%H:%M:%S} UTC · 5s polling")
                         import json
                         import streamlit.components.v1 as components
                         quote_key = "cryptoscan:quote:" + f"{card_key}:chart:{ctf}"

@@ -115,6 +115,11 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
         if(px<0||px>x._length||py<0||py>y._length)return null;
         return {t:x.p2l(px),p:y.p2l(py),px,py};}
       function drawRays(){const f=plot._fullLayout;if(!f)return;const x=f.xaxis,y=f.yaxis;svg.replaceChildren();
+        // A bare SVG with unpainted background does not reliably receive
+        // pointerdown events. Keep a transparent hit target under drawings.
+        const hit=document.createElementNS('http://www.w3.org/2000/svg','rect');
+        for(const [k,v] of Object.entries({x:0,y:0,width:'100%',height:'100%',fill:'transparent','pointer-events':'all'}))hit.setAttribute(k,v);
+        svg.appendChild(hit);
         paintZones();
         rays.forEach((r,i)=>{const a=x.l2p(r.t),b=y.l2p(r.p);
           if(a>x._length||b<0||b>y._length)return;
@@ -125,7 +130,7 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
       document.getElementById('zone-add').onclick=()=>setMode(mode==='zone'?'':'zone');
       document.getElementById('ray-edit').onclick=()=>setMode(mode==='edit'?'':'edit');
       document.getElementById('ray-delete').onclick=()=>{if(selectedZone>=0){zonesDrawn.splice(selectedZone,1);selectedZone=-1;saveZones();drawRays();}else if(selected>=0){rays.splice(selected,1);selected=-1;saveRays();drawRays();}else setMode('edit');};
-      svg.addEventListener('pointerdown',e=>{if(!mode)return;const q=point(e);if(!q)return;e.preventDefault();
+      svg.addEventListener('pointerdown',e=>{if(!mode)return;const q=point(e);if(!q)return;e.preventDefault();e.stopPropagation();
         if(mode==='zone'){zoneStart=q;svg.setPointerCapture(e.pointerId);drawRays();}
         else if(mode==='add'){if(!Number.isFinite(q.t)||!Number.isFinite(q.p))return;if(rays.length>=100)rays.shift();rays.push({t:q.t,p:q.p});selected=rays.length-1;saveRays();drawRays();setMode('');}
         else{const x=plot._fullLayout.xaxis,y=plot._fullLayout.yaxis;let dist=12;selected=-1;selectedZone=-1;

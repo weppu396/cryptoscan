@@ -27,7 +27,7 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     live_symbol = str(kwargs.get("live_symbol") or "").upper().replace("/", "").split(":")[0]
     parts = str(fig.layout.uirevision or "").split("|")
     ray_key = "cryptoscan:rays:" + str(key or fig.layout.uirevision or "chart")
-    view_key = "cryptoscan:view:" + str(key or fig.layout.uirevision or "chart")
+    view_key = "cryptoscan:view:v2:" + str(key or fig.layout.uirevision or "chart")
     html = """<!doctype html><html><head><meta charset="utf-8">
     <style>html,body{margin:0;width:100%;height:100%;background:#0f1116;overflow:hidden}
     #root{width:100%;height:100vh;position:relative}
@@ -69,7 +69,8 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
       function paintQuote(){
         const f=plot._fullLayout;if(!f||!latestQuote)return;
         const x=f.xaxis,y=f.yaxis,py=y.l2p(latestQuote.price);
-        if(!Number.isFinite(py)||py<0||py>y._length){quoteLine.style.display='none';quoteLabel.style.display='none';return;}
+        if(!Number.isFinite(py)){quoteLine.style.display='none';quoteLabel.style.display='none';return;}
+        if(py<0||py>y._length){quoteLine.style.display='none';quoteLabel.textContent='LIVE '+latestQuote.price.toPrecision(8)+' (off scale)';quoteLabel.style.cssText='display:block;left:'+(x._offset+x._length+2)+'px;top:'+(y._offset+Math.max(0,Math.min(y._length,py))-9)+'px';return;}
         quoteLine.style.cssText='display:block;left:'+x._offset+'px;top:'+(y._offset+py)+'px;width:'+x._length+'px';
         quoteLabel.textContent='LIVE '+latestQuote.price.toPrecision(8);
         quoteLabel.style.cssText='display:block;left:'+(x._offset+x._length+2)+'px;top:'+(y._offset+py-9)+'px';
@@ -81,25 +82,31 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
         try{
           const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),3000);
           try{
-            let response;
-            for(const host of ['https://data-api.binance.vision','https://api.binance.com','https://api1.binance.com']){
+            let value=NaN,source='';
+            const endpoints=[
+              ['Binance spot','https://data-api.binance.vision/api/v3/ticker/price?symbol='+encodeURIComponent(liveSymbol)],
+              ['Binance futures','https://fapi.binance.com/fapi/v1/ticker/price?symbol='+encodeURIComponent(liveSymbol)],
+              ['Bybit linear','https://api.bybit.com/v5/market/tickers?category=linear&symbol='+encodeURIComponent(liveSymbol)],
+              ['Bybit spot','https://api.bybit.com/v5/market/tickers?category=spot&symbol='+encodeURIComponent(liveSymbol)]
+            ];
+            for(const [name,url] of endpoints){
               try{
-                response=await fetch(host+'/api/v3/ticker/price?symbol='+encodeURIComponent(liveSymbol),{signal:controller.signal,cache:'no-store'});
-                if(response.ok)break;
-              }catch(err){response=null;}
+                const response=await fetch(url,{signal:controller.signal,cache:'no-store'});
+                if(!response.ok)continue;
+                const result=await response.json();
+                const candidate=Number(name.startsWith('Bybit')?result.result?.list?.[0]?.lastPrice:result.price);
+                if(Number.isFinite(candidate)&&candidate>0){value=candidate;source=name;break;}
+              }catch(err){}
             }
-            if(!response)throw Error('Price API blocked');
-            if(!response.ok)throw Error('HTTP '+response.status);
-            const result=await response.json(),value=Number(result.price);
-            if(!Number.isFinite(value)||value<=0)throw Error('Invalid price');
+            if(!Number.isFinite(value)||value<=0)throw Error('No live market source');
             latestQuote={price:value,ts:Date.now()};paintQuote();
-            quoteStatus.textContent='Binance quote · '+new Date().toLocaleTimeString()+' · 5s';
+            quoteStatus.textContent=source+' quote · '+new Date().toLocaleTimeString()+' · 5s';
             quoteStatus.style.color='#22b8cf';
           }finally{clearTimeout(timeout);}
         }catch(e){
           quoteStatus.textContent='STALE · Live price API blocked/unavailable; chart snapshot only';
           quoteStatus.style.color='#f59e0b';
-          quoteLine.style.display='none';quoteLabel.style.display='none';
+          if(!latestQuote){quoteLine.style.display='none';quoteLabel.style.display='none';}
         }finally{quoteBusy=false;}
       }
       // Stream live trades when permitted by the browser/network; REST polling

@@ -46,7 +46,7 @@ with (
              True, False, False, False)
 """).run()
     assert not app.exception
-    assert len(app.get("iframe")) == 2  # revision diagram plus custom axis-drag chart
+    assert len(app.get("iframe")) == 1  # custom axis-drag chart; infographic uses native image
     assert not any("chart error" in caption.value for caption in app.caption)
     for label in ("Alert me", "Log to paper"):
         buttons = [button for button in app.button if button.label == label]

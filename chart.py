@@ -166,6 +166,19 @@ def add_hybrid_structure_overlay(fig, df, cfg, direction, plan=None):
                            arrowhead=0, ax=0, ay=-23 if typ == "H" else 23,
                            font=dict(color="#f6d55c" if typ == "H" else "#78c5ff", size=11),
                            bgcolor="rgba(13,23,40,.85)", borderpad=2)
+    # Confirmed swing-to-swing trendlines, never extended using future pivots.
+    import plotly.graph_objects as go
+    for typ, color in (("L", "#38bdf8"), ("H", "#f59e0b")):
+        pivots = [p for p in swings if p["type"] == typ][-3:]
+        if len(pivots) >= 2:
+            p1, p2 = pivots[-2:]
+            x1, x2 = closed.index[p1["idx"]], closed.index[p2["idx"]]
+            fig.add_trace(go.Scatter(
+                x=[x1, x2], y=[p1["price"], p2["price"]],
+                mode="lines", name=f'{"Support" if typ == "L" else "Resistance"} trendline',
+                line=dict(color=color, width=2, dash="dash"),
+                hovertemplate="Confirmed swing trendline: %{y:.6g}<extra></extra>",
+                showlegend=False))
     structure = build_structure(closed, cfg.structure)
     events = [("bos_up", "BOS ↑", "#f6d55c"), ("bos_dn", "BOS ↓", "#f6d55c"),
               ("choch_up", "CHoCH ↑", "#ab8cff"), ("choch_dn", "CHoCH ↓", "#ab8cff")]

@@ -25,8 +25,6 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     parts = str(fig.layout.uirevision or "").split("|")
     ray_key = "cryptoscan:rays:" + str(key or fig.layout.uirevision or "chart")
     view_key = "cryptoscan:view:" + str(key or fig.layout.uirevision or "chart")
-    quote_key = "cryptoscan:quote:" + str(key or fig.layout.uirevision or "chart")
-    live_symbol = str(kwargs.get("live_symbol") or "").upper().replace("/", "").replace(":", "").split(":")[0]
     html = """<!doctype html><html><head><meta charset="utf-8">
     <style>html,body{margin:0;background:#0f1116;overflow:hidden}
     #root{width:100%;height:100%;position:relative}
@@ -43,15 +41,13 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     #cross-price{position:absolute;z-index:13;pointer-events:none;display:none;background:#29384b;color:#fff;font:12px sans-serif;padding:4px 5px;border-radius:3px;white-space:nowrap;transform:translateY(-50%)}
     #ray-tools{position:absolute;top:2px;left:8px;z-index:20;display:flex;gap:4px}
     #ray-tools button{background:#252b38;color:#e4d5ff;border:1px solid #69528d;border-radius:4px;padding:4px 8px;cursor:pointer}
-    #live-price{position:absolute;z-index:11;pointer-events:none;display:none;border-top:1px dashed #22b8cf;height:0}
-    #live-price-label{position:absolute;z-index:13;pointer-events:none;display:none;color:#22b8cf;background:#14252b;font:12px sans-serif;padding:2px 4px;white-space:nowrap}
     #ray-layer{position:absolute;inset:0;width:100%;height:100%;z-index:10;pointer-events:none}
-    </style></head><body><div id="root"><div id="plot"></div><div id="live-price"></div><div id="live-price-label"></div><svg id="ray-layer"></svg><div id="ray-tools"><button id="ray-add">↦ Ray</button><button id="zone-add">▭ Zone</button><button id="ray-edit">Adjust</button><button id="ray-delete">Delete selected</button></div>
+    </style></head><body><div id="root"><div id="plot"></div><svg id="ray-layer"></svg><div id="ray-tools"><button id="ray-add">↦ Ray</button><button id="zone-add">▭ Zone</button><button id="ray-edit">Adjust</button><button id="ray-delete">Delete selected</button></div>
     <div id="price-hit" class="axis-hit" aria-label="Drag to scale price"></div>
     <div id="time-hit" class="axis-hit" aria-label="Drag to scale time"></div><div id="cross-h"></div><div id="cross-v"></div><div id="cross-price"></div></div>
     <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
     <script>
-    const data=__DATA__, cfg=__CONFIG__, viewKey=__VIEW_KEY__, quoteKey=__QUOTE_KEY__, liveSymbol=__LIVE_SYMBOL__;
+    const data=__DATA__, cfg=__CONFIG__, viewKey=__VIEW_KEY__;
     const plot=document.getElementById('plot'), price=document.getElementById('price-hit'),
           time=document.getElementById('time-hit');
     const root=document.getElementById('root');
@@ -88,73 +84,6 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
         time.style.width=plotW+'px';
         time.style.height=Math.max(20,Math.min(36,root.clientHeight-(plotTop+plotH)))+'px';
       }
-      const liveLine=document.getElementById('live-price'),liveLabel=document.getElementById('live-price-label');
-      let latestQuote=null;
-      function paintLiveQuote(){
-        const f=plot._fullLayout;if(!f||!latestQuote)return;
-        const x=f.xaxis,y=f.yaxis,py=y.l2p(latestQuote.price);
-        if(!Number.isFinite(py)||py<0||py>y._length){liveLine.style.display='none';liveLabel.style.display='none';return;}
-        liveLine.style.cssText='display:block;left:'+x._offset+'px;top:'+(y._offset+py)+'px;width:'+x._length+'px';
-        liveLabel.textContent='LIVE '+latestQuote.price.toPrecision(8);
-        liveLabel.style.cssText='display:block;left:'+(x._offset+x._length+2)+'px;top:'+(y._offset+py-9)+'px';
-      }
-      function acceptQuote(message){
-        if(!message||message.key!==quoteKey||!Number.isFinite(message.price)||message.price<=0)return;
-        if(latestQuote&&message.ts<latestQuote.ts)return;
-        latestQuote=message;paintLiveQuote();
-      }
-      try{const saved=JSON.parse(localStorage.getItem(quoteKey)||'null');acceptQuote(saved);}catch(e){}
-      window.addEventListener('storage',e=>{if(e.key===quoteKey)try{acceptQuote(JSON.parse(e.newValue));}catch(err){}});
-      if(typeof BroadcastChannel!=='undefined'){
-        try{
-          const quotes=new BroadcastChannel('cryptoscan-live-quotes');
-          quotes.onmessage=e=>acceptQuote(e.data);
-        }catch(err){console.warn('Quote broadcast unavailable',err);}
-      }
-      // Poll a public exchange endpoint in this persistent iframe. Streamlit
-      // reruns destroy pointer drags, so the chart must never own a timer rerun.
-      let polling=false;
-      async function pollQuote(){
-        if(polling||!liveSymbol||document.hidden)return;
-        polling=true;
-        const symbol=liveSymbol.replace(/[^A-Z0-9]/g,'');
-        const urls=[
-          'https://data-api.binance.vision/api/v3/ticker/price?symbol='+encodeURIComponent(symbol),
-          'https://api.binance.com/api/v3/ticker/price?symbol='+encodeURIComponent(symbol)
-        ];
-        try{
-          for(const url of urls){
-            try{
-              const controller=new AbortController();
-              const timer=setTimeout(()=>controller.abort(),3500);
-              let response;
-              try{response=await fetch(url,{signal:controller.signal,cache:'no-store'});}
-              finally{clearTimeout(timer);}
-              if(!response.ok)continue;
-              const data=await response.json(),price=Number(data.price);
-              if(!Number.isFinite(price)||price<=0)continue;
-              const quote={key:quoteKey,price,ts:Date.now()};
-              acceptQuote(quote);
-              try{localStorage.setItem(quoteKey,JSON.stringify(quote));}catch(e){}
-              break;
-            }catch(err){}
-          }
-        }finally{polling=false;}
-      }
-      pollQuote();
-      setInterval(pollQuote,5000);
-      // Fragment HTML iframes can be recreated or miss a BroadcastChannel
-      // event. Re-read the most recent server quote without touching Plotly.
-      setInterval(()=>{
-        try{
-          const raw=localStorage.getItem(quoteKey);
-          if(raw)acceptQuote(JSON.parse(raw));
-        }catch(err){}
-        if(latestQuote&&Date.now()-latestQuote.ts>20000){
-          liveLabel.textContent='STALE '+latestQuote.price.toPrecision(8);
-          liveLabel.style.color='#f59e0b';
-        }
-      },1000);
       const rayKey=__RAY_KEY__, svg=document.getElementById('ray-layer');
       let rays=[], selected=-1, mode='', moving=false, zoneStart=null, zonesDrawn=[], selectedZone=-1;
       function loadRays(){if(rayKey)try{const v=JSON.parse(localStorage.getItem(rayKey)||'[]');if(Array.isArray(v))rays=v.filter(r=>Number.isFinite(r.t)&&Number.isFinite(r.p)).slice(-100)}catch(e){}}
@@ -264,12 +193,12 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
           el.addEventListener(ev,()=>{state=null});
       }
       Plotly.newPlot(plot,data.data,data.layout,cfg).then(()=>{
-        zones();attach(price,'yaxis');attach(time,'xaxis');crosshair();drawRays();paintLiveQuote();
-        plot.on('plotly_relayout',()=>{saveView();zones();drawRays();paintLiveQuote();});
-        plot.on('plotly_afterplot',()=>{drawRays();paintLiveQuote();});
-        window.addEventListener('resize',()=>Plotly.Plots.resize(plot).then(()=>{zones();drawRays();paintLiveQuote();}));
+        zones();attach(price,'yaxis');attach(time,'xaxis');crosshair();drawRays();
+        plot.on('plotly_relayout',()=>{saveView();zones();drawRays();});
+        plot.on('plotly_afterplot',drawRays);
+        window.addEventListener('resize',()=>Plotly.Plots.resize(plot).then(()=>{zones();drawRays();}));
       });
     }
     </script></body></html>"""
-    html = html.replace("__DATA__", spec.replace("</", "<\\/")).replace("__CONFIG__", json.dumps(config)).replace("__RAY_KEY__", json.dumps(ray_key)).replace("__VIEW_KEY__", json.dumps(view_key)).replace("__QUOTE_KEY__", json.dumps(quote_key)).replace("__LIVE_SYMBOL__", json.dumps(live_symbol))
+    html = html.replace("__DATA__", spec.replace("</", "<\\/")).replace("__CONFIG__", json.dumps(config)).replace("__RAY_KEY__", json.dumps(ray_key)).replace("__VIEW_KEY__", json.dumps(view_key))
     components.html(html, height=height, scrolling=False)

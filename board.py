@@ -188,7 +188,23 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                         quote = float(ticker["last"])
                         if not math.isfinite(quote) or quote <= 0:
                             raise ValueError("Invalid quote")
-                        st.caption(f"Live quote · {s.symbol} · {quote:.8g} · 5s polling. Chart candles stay fixed while drawing; refresh chart to sync.")
+                        st.caption(f"Live quote · {s.symbol} · {quote:.8g} · 5s polling. Chart drawings stay fixed.")
+                        import json
+                        import streamlit.components.v1 as components
+                        quote_key = "cryptoscan:quote:" + f"{card_key}:chart:{ctf}"
+                        payload = json.dumps({"key": quote_key, "price": quote,
+                                              "ts": int(pd.Timestamp.now(tz="UTC").timestamp() * 1000)})
+                        # The quote fragment can rerun without replacing the chart iframe.
+                        # Same-origin component iframes exchange the price through storage
+                        # and BroadcastChannel; no Plotly.react or chart remount required.
+                        components.html(
+                            "<script>(function(){const q=" + payload + ";"
+                            "try{localStorage.setItem(q.key,JSON.stringify(q));}catch(e){}"
+                            "if(typeof BroadcastChannel!=='undefined'){"
+                            "const ch=new BroadcastChannel('cryptoscan-live-quotes');"
+                            "ch.postMessage(q);ch.close();}})();</script>",
+                            height=0,
+                        )
                     except Exception:
                         st.caption("Live quote temporarily unavailable.")
                 live_quote()

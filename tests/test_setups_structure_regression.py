@@ -339,3 +339,21 @@ def test_initial_chart_fits_both_bos_levels_and_old_source_wicks():
     assert badges["ltf-structure-endpoint"].y == 98
     assert fig.layout.xaxis.range[0] < df.index[30]
     assert fig.layout.yaxis.range[0] < 98 < 130 < fig.layout.yaxis.range[1]
+
+
+def test_hybrid_overlay_first_swing_has_no_previous_price():
+    """Regression: the first high/low must not compare a float to None."""
+    import numpy as np
+    import plotly.graph_objects as go
+    from chart import add_hybrid_structure_overlay
+
+    idx = pd.date_range("2026-01-01", periods=60, freq="5min", tz="UTC")
+    close = 100 + np.sin(np.arange(60) / 3) * 5
+    df = pd.DataFrame({
+        "open": close, "high": close + 1, "low": close - 1,
+        "close": close, "volume": np.ones(60),
+    }, index=idx)
+    fig = go.Figure()
+    result = add_hybrid_structure_overlay(fig, df, CFG, "long")
+    assert result is fig
+    assert any(a.text in {"HH", "HL", "LH", "LL"} for a in fig.layout.annotations)

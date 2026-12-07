@@ -76,8 +76,8 @@ def scan_seven(sym, df, hb, ind, st, zu, zd, cfg, recent=3, *, zones_at=None, ex
             if good and trend>=20 and ((low.iloc[i-1]<=ef.iloc[i-1] and p>ef.iloc[i] and p>close.iloc[i-1]) if sign==1 else (high.iloc[i-1]>=ef.iloc[i-1] and p<ef.iloc[i] and p<close.iloc[i-1])):
                 out.append(_candidate(sym,df,ind,cfg,i,direction,'Trend Pullback','EMA50 pullback and trend continuation',stop=(min(low.iloc[i-1],low.iloc[i])-0.25*a if sign==1 else max(high.iloc[i-1],high.iloc[i])+0.25*a)))
             # Momentum breakout: prior 20-bar boundary, volume and ADX.
-            if good and trend>=22 and v>=1.3 and (p>upper.iloc[i] if sign==1 else p<lower.iloc[i]):
-                out.append(_candidate(sym,df,ind,cfg,i,direction,'Momentum Breakout','20-bar breakout with above-average volume',stop=(upper.iloc[i]-a if sign==1 else lower.iloc[i]+a)))
+            if good and trend>=22 and (p>upper.iloc[i] if sign==1 else p<lower.iloc[i]):
+                out.append(_candidate(sym,df,ind,cfg,i,direction,'Momentum Breakout','20-bar breakout; volume is a quality confluence',stop=(upper.iloc[i]-a if sign==1 else lower.iloc[i]+a)))
             # Range reversal: weak trend, wick tests prior range boundary, closes back inside.
             if trend<22 and (low.iloc[i]<range_lo.iloc[i] and p>range_lo.iloc[i] and rs<48 if sign==1 else high.iloc[i]>range_hi.iloc[i] and p<range_hi.iloc[i] and rs>52):
                 from strategy.range_geometry import detect_range
@@ -87,14 +87,14 @@ def scan_seven(sym, df, hb, ind, st, zu, zd, cfg, recent=3, *, zones_at=None, ex
                 if channel is not None:
                     out.append(_candidate(sym,df,ind,cfg,i,direction,'Range Reversal','Confirmed range/channel rejection in low ADX'))
             # Liquidity sweep: prior 20-bar extreme swept, reclaimed on close.
-            if bias != ('down' if sign==1 else 'up') and v>=0.8 and (low.iloc[i]<lower.iloc[i]-0.05*a and p>lower.iloc[i] if sign==1 else high.iloc[i]>upper.iloc[i]+0.05*a and p<upper.iloc[i]):
+            if bias != ('down' if sign==1 else 'up') and (low.iloc[i]<lower.iloc[i]-0.05*a and p>lower.iloc[i] if sign==1 else high.iloc[i]>upper.iloc[i]+0.05*a and p<upper.iloc[i]):
                 out.append(_candidate(sym,df,ind,cfg,i,direction,'Liquidity Sweep','Prior swing extreme swept and reclaimed'))
             # EMA reclaim: candle crosses EMA50 in the direction of EMA200 trend.
             if good and (close.iloc[i-1]<=ef.iloc[i-1] and p>ef.iloc[i] and rs>=50 if sign==1 else close.iloc[i-1]>=ef.iloc[i-1] and p<ef.iloc[i] and rs<=50):
                 out.append(_candidate(sym,df,ind,cfg,i,direction,'EMA Reclaim','EMA50 close reclaim with EMA200 alignment'))
             # Volatility squeeze: prior narrow Bollinger width, current expansion.
-            if good and v>=1.2 and np.isfinite(squeeze.iloc[i]) and width.iloc[i-1]<=squeeze.iloc[i] and (p>upper.iloc[i] if sign==1 else p<lower.iloc[i]):
-                out.append(_candidate(sym,df,ind,cfg,i,direction,'Volatility Squeeze','Low-volatility compression followed by breakout'))
+            if good and np.isfinite(squeeze.iloc[i]) and width.iloc[i-1]<=squeeze.iloc[i] and (p>upper.iloc[i] if sign==1 else p<lower.iloc[i]):
+                out.append(_candidate(sym,df,ind,cfg,i,direction,'Volatility Squeeze','Low-volatility compression and breakout; volume is a quality confluence'))
     # Targets are actual opposing pivots known at the signal, never fabricated R multiples.
     swings = find_swings(df, cfg.structure.swing_left, cfg.structure.swing_right)
     valid = []
@@ -150,14 +150,24 @@ def scan_seven(sym, df, hb, ind, st, zu, zd, cfg, recent=3, *, zones_at=None, ex
             count("No structural TP1 at 1.5R before nearest obstacle")
             continue
         tp1 = levels[0]
-        tp2 = next((p for p in levels[1:] if sign * (p - s.entry) / risk >= max(3.0, cfg.risk.min_rr)
+        # One confirmed reachable structural target is enough for a candidate.
+        # A second target is optional; never invent an R-multiple target.
+        required_r = float(cfg.risk.min_rr)
+        tp2 = next((p for p in levels[1:] if sign * (p - s.entry) / risk >= required_r
                     and sign * (p - tp1) >= 0.25 * s.atr), None)
         if tp2 is None:
-            count("No distinct structural TP2 at required R")
-            continue
+            if sign * (tp1 - s.entry) / risk < required_r:
+                count("No structural target at required R")
+                continue
+            tp2 = tp1
+            s.meta['single_target'] = True
+            count("Single confirmed structural target")
         s.tp1, s.tp2 = tp1, tp2
         s.rr = sign * (tp2 - s.entry) / risk
-        s.meta['target_basis'] = 'confirmed opposing LTF swing levels'
+        s.meta['target_basis'] = 'confirmed opposing swing levels'
+        s.meta['hybrid_family'] = ('Trend Continuation Hybrid' if s.pattern in
+            ('BOS Retest', 'Trend Pullback', 'Momentum Breakout', 'EMA Reclaim', 'Volatility Squeeze')
+            else 'Zone Reversal + Liquidity Sweep Hybrid')
         s.reasons.append('Structural targets; intervening levels may impede TP2')
         count("Structural targets passed")
         valid.append(s)

@@ -179,10 +179,19 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                     fig.update_layout(uirevision=f"{card_key}:{ctf}")
                     axis_drag_chart.plotly_chart(fig, use_container_width=True,
                                                key=f"{card_key}:chart:{ctf}",
-                                               live_symbol=s.symbol,
                                                config={"scrollZoom": True, "displaylogo": False})
                 live_chart()
-                st.caption("Live price updates inside the chart without rerunning Streamlit.")
+                @st.fragment(run_every="5s")
+                def live_quote():
+                    try:
+                        ticker = ex.fetch_ticker(s.symbol)
+                        quote = float(ticker["last"])
+                        if not math.isfinite(quote) or quote <= 0:
+                            raise ValueError("Invalid quote")
+                        st.caption(f"Live quote · {s.symbol} · {quote:.8g} · 5s polling. Chart candles stay fixed while drawing; refresh chart to sync.")
+                    except Exception:
+                        st.caption("Live quote temporarily unavailable.")
+                live_quote()
                 if st.button("Refresh chart candles", key=f"{card_key}:refresh_chart:{ctf}"):
                     live_chart()
                 with st.expander("How to read this chart"):

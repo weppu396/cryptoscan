@@ -179,6 +179,7 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                     fig.update_layout(uirevision=f"{card_key}:{ctf}")
                     axis_drag_chart.plotly_chart(fig, use_container_width=True,
                                                key=f"{card_key}:chart:{ctf}",
+                                               live_symbol=s.symbol,
                                                config={"scrollZoom": True, "displaylogo": False})
                 live_chart()
                 @st.fragment(run_every="5s")

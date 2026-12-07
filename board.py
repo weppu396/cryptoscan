@@ -7,6 +7,7 @@ import pandas as pd
 import math
 
 import chart
+import hybrid_guide
 import paper
 import ui
 from core.tfs import CHART_TFS, chart_minutes, data_tf
@@ -91,9 +92,11 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
     df = None  # Chart loading can fail; optional replay must remain harmless.
     scan_tf = s.meta.get("ltf") or ltf
     with st.expander(f"{r['grade']} · {s.symbol} · {s.direction.upper()} · "
-                     f"{s.meta.get('strategy') or s.pattern or 'Unspecified strategy'} · "
+                     f"{hybrid_guide.family(s.meta.get('strategy') or s.pattern)} · "
                      f"{s.meta.get('status')} · conf {conf:.0f}/100"):
         st.caption(f"Setup scan **{s.meta.get('htf') or '—'} HTF / {scan_tf} LTF**")
+        st.caption(f"Underlying pattern: {s.meta.get('strategy') or s.pattern}")
+        hybrid_guide.render_guide(s.meta.get('strategy') or s.pattern)
         try:
             cfg = cfg_fn(exch, top, min_vol, ltf, min_rr, max_stop_atr,
                          risk_pct, equity)

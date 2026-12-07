@@ -188,7 +188,7 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                         quote = float(ticker["last"])
                         if not math.isfinite(quote) or quote <= 0:
                             raise ValueError("Invalid quote")
-                        st.caption(f"Live quote · {s.symbol} · {quote:.8g} · 5s polling. Chart drawings stay fixed.")
+                        st.caption(f"LIVE FEED · {s.symbol} · {quote:.8g} · {pd.Timestamp.now(tz=\'UTC\'):%H:%M:%S} UTC · 5s polling")
                         import json
                         import streamlit.components.v1 as components
                         quote_key = "cryptoscan:quote:" + f"{card_key}:chart:{ctf}"
@@ -200,9 +200,10 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                         components.html(
                             "<script>(function(){const q=" + payload + ";"
                             "try{localStorage.setItem(q.key,JSON.stringify(q));}catch(e){}"
-                            "if(typeof BroadcastChannel!=='undefined'){"
+                            "if(typeof BroadcastChannel!=='undefined'){try{"
                             "const ch=new BroadcastChannel('cryptoscan-live-quotes');"
-                            "ch.postMessage(q);ch.close();}})();</script>",
+                            "ch.postMessage(q);ch.close();}catch(e){console.warn(e);}}"
+                            "})()</script>",
                             height=0,
                         )
                     except Exception:

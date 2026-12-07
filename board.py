@@ -154,7 +154,7 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                     fig = chart.build(history, cfg, s.direction, plan,
                                       chart_tf=ctf, analysis_df=cdf, htf_df=htf_df,
                                       ltf_df=ltf_df, pair=pair, symbol=s.symbol,
-                                      strategy=s.meta.get("strategy"), signal_ts=s.ts)
+                                      strategy=s.meta.get("strategy") or s.pattern, signal_ts=s.ts)
                     price = float(history["close"].iloc[-1])
                     try:
                         ticker = ex.fetch_ticker(s.symbol)
@@ -167,12 +167,12 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                             raise ValueError("Stale ticker")
                         price = quote
                         fresh = True
-                        st.caption(f"LIVE · {now:%H:%M:%S} UTC · 5s polling")
+                        st.caption(f"Chart snapshot · {now:%H:%M:%S} UTC · live price status shown inside chart")
                     except Exception:
                         fresh = False
                         st.caption("STALE · ticker unavailable; showing candle close.")
                     fig.add_hline(y=price, line_color="#22b8cf", line_dash="dot",
-                                  annotation_text=f"{'Live' if fresh else 'Last'} {price:.6g}", annotation_position="top right")
+                                  annotation_text=f"Snapshot {price:.6g}", annotation_position="top right")
                     alert = st.session_state.get("live_price_alerts", {}).get((venue, s.symbol))
                     if alert and alert["state"] == "armed":
                         fig.add_hline(y=alert["level"], line_color="orange", annotation_text="Alert")
@@ -182,17 +182,6 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                                                live_symbol=s.symbol,
                                                config={"scrollZoom": True, "displaylogo": False})
                 live_chart()
-                @st.fragment(run_every="5s")
-                def live_quote():
-                    try:
-                        ticker = ex.fetch_ticker(s.symbol)
-                        quote = float(ticker["last"])
-                        if not math.isfinite(quote) or quote <= 0:
-                            raise ValueError("Invalid quote")
-                        st.caption(f"Live quote · {s.symbol} · {quote:.8g} · 5s polling. Chart candles stay fixed while drawing; refresh chart to sync.")
-                    except Exception:
-                        st.caption("Live quote temporarily unavailable.")
-                live_quote()
                 if st.button("Refresh chart candles", key=f"{card_key}:refresh_chart:{ctf}"):
                     live_chart()
                 with st.expander("How to read this chart"):

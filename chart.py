@@ -225,6 +225,26 @@ def build(df, cfg, direction, plan=None, chart_tf=None, analysis_df=None,
     fig = chart2.build(df, frame, direction, p, mode="analysis", bars=bars,
                        chart_tf=chart_tf, analysis_df=adf, htf_df=htf_df,
                        ltf_df=ltf_df, pair=pair, cfg=cfg, frames=frames, symbol=symbol)
+    # Strategy-specific overlays are independent of the exchange live quote.
+    # Plot only observed data; never invent a BOS, pivot or trendline.
+    import plotly.graph_objects as go
+    if strategy:
+        fig.add_annotation(
+            x=0.01, y=1.035, xref="paper", yref="paper",
+            text=f"<b>{strategy}</b> · {str(direction).upper()} · HTF {htf_tf} / LTF {ltf_tf}",
+            showarrow=False, xanchor="left",
+            font=dict(size=11, color="#e2e8f0"),
+            bgcolor="rgba(15,23,42,0.86)", borderpad=4)
+    if strategy and any(word in str(strategy).lower() for word in ("trend", "pullback", "continuation", "ema")):
+        closes = df["close"].astype(float)
+        for period, color in ((20, "#38bdf8"), (50, "#f59e0b")):
+            if len(closes) >= period:
+                ema = closes.ewm(span=period, adjust=False, min_periods=period).mean()
+                fig.add_trace(go.Scatter(
+                    x=df.index, y=ema, mode="lines", name=f"EMA {period}",
+                    line=dict(color=color, width=1.7),
+                    hovertemplate=f"EMA {period}: %{{y:.6g}}<extra></extra>",
+                    showlegend=False))
     if strategy == "Range Reversal":
         add_range_reversal_overlay(fig, ltf_df, signal_ts)
     if strategy is not None:

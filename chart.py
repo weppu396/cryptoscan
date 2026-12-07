@@ -149,8 +149,8 @@ def add_hybrid_structure_overlay(fig, df, cfg, direction, plan=None):
     closed = df.iloc[:-1]
     if len(closed) < 25:
         return fig
-    left = max(2, int(getattr(cfg, "swing_left", 3)))
-    right = max(2, int(getattr(cfg, "swing_right", 3)))
+    left = max(2, int(cfg.structure.swing_left))
+    right = max(2, int(cfg.structure.swing_right))
     swings = find_swings(closed, left, right)
     recent = swings[-14:]
     previous = {}
@@ -166,7 +166,7 @@ def add_hybrid_structure_overlay(fig, df, cfg, direction, plan=None):
                            arrowhead=0, ax=0, ay=-23 if typ == "H" else 23,
                            font=dict(color="#f6d55c" if typ == "H" else "#78c5ff", size=11),
                            bgcolor="rgba(13,23,40,.85)", borderpad=2)
-    structure = build_structure(closed, cfg)
+    structure = build_structure(closed, cfg.structure)
     events = [("bos_up", "BOS ↑", "#f6d55c"), ("bos_dn", "BOS ↓", "#f6d55c"),
               ("choch_up", "CHoCH ↑", "#ab8cff"), ("choch_dn", "CHoCH ↓", "#ab8cff")]
     count = 0

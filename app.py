@@ -22,6 +22,7 @@ import axis_drag_chart
 
 import auth
 import board
+import hybrid_guide
 from strategy.selection import best_live_per_market
 import chart
 import learn
@@ -1312,12 +1313,13 @@ if MODE == "Spot":
 
 if MODE == "Trade":
     with T["Setups"]:
-        scan_view = st.radio("Setup scan", ["Swing first + intraday",
-                                           "Classic seven-strategy board"], horizontal=True)
-        swing_only = scan_view == "Swing only (4h / 30m)"
-        if scan_view == "Classic seven-strategy board":
-            st.caption("Classic intraday board. Standard targets can repeat across trades. "
-                       "Choose Swing first + intraday for structural swing and intraday targets.")
+        scan_view = st.radio("Setup scan", ["Hybrid strategies · swing first + intraday",
+                                           "Hybrid strategies · intraday board"], horizontal=True)
+        swing_only = False
+        with st.expander("Visual revision · both hybrid strategies", expanded=False):
+            hybrid_guide.render_guide()
+        if scan_view == "Hybrid strategies · intraday board":
+            st.caption("Two hybrid families. Original trigger patterns remain visible for audit and learning.")
             board.render(cached_scan, build_cfg, _resolve, _load, _norm, order_card,
                          notify, exch, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
                          equity, recent, proxy.strip() or None, relax, need_smc,
@@ -1447,7 +1449,9 @@ if MODE == "Trade":
                         st.markdown(f"### {bucket} setups")
                         last_bucket = bucket
                     with st.expander(f"{bucket} · {s.symbol} · {s.direction.upper()} · "
-                                     f"{m['strategy']} · {m['net_tp2']:.2f}R net to TP2"):
+                                     f"{hybrid_guide.family(m['strategy'])} · {m['net_tp2']:.2f}R net to TP2"):
+                        st.caption(f"Underlying setup pattern: {m['strategy']}")
+                        hybrid_guide.render_guide(m["strategy"])
                         expired = now - pd.Timestamp(m["confirmed_at"]) >= signal_window(m["htf"], m["ltf"])
                         if expired:
                             st.warning("EXPIRED — saved scan snapshot for review only; not an actionable live signal.")

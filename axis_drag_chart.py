@@ -176,7 +176,7 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
         for(const [k,v] of Object.entries({x:a,y:top,width:Math.max(0,b-a),height:Math.abs(y.l2p(zoneStart.p)-y.l2p(q.p)),fill:'rgba(56,189,248,0.20)',stroke:'#7dd3fc','stroke-width':2,'stroke-dasharray':'5 3','pointer-events':'none'}))rect.setAttribute(k,v);
         svg.appendChild(rect);}
 
-      function setMode(m){mode=m;svg.style.pointerEvents=m?'auto':'none';svg.style.cursor=(m==='add'||m==='zone')?'crosshair':'ns-resize';
+      function setMode(m){mode=m;svg.style.pointerEvents='auto';svg.style.cursor=(m==='add'||m==='zone')?'crosshair':'ns-resize';
         document.getElementById('ray-add').style.background=m==='add'?'#7543ad':'';
         document.getElementById('ray-edit').style.background=m==='edit'?'#7543ad':'';
         document.getElementById('zone-add').style.background=m==='zone'?'#7543ad':'';}
@@ -206,6 +206,45 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
       document.getElementById('zone-add').onclick=()=>setMode(mode==='zone'?'':'zone');
       document.getElementById('ray-edit').onclick=()=>setMode(mode==='edit'?'':'edit');
       document.getElementById('ray-delete').onclick=()=>{if(selectedZone>=0){zonesDrawn.splice(selectedZone,1);selectedZone=-1;saveZones();drawRays();}else if(selected>=0){rays.splice(selected,1);selected=-1;saveRays();drawRays();}else setMode('edit');};
+      // Own the navigation drag directly. Plotly's built-in drag handlers
+      // can be blocked by iframe overlays, but relayout works reliably.
+      let navDrag=null;
+      svg.addEventListener('pointerdown',e=>{
+        if(mode||e.button!==0)return;
+        const q=point(e);if(!q)return;
+        const f=plot._fullLayout,x=f.xaxis,y=f.yaxis;
+        navDrag={id:e.pointerId,kind:f.dragmode==='zoom'?'zoom':'pan',
+          px:q.px,py:q.py,x0:x.range.slice(),y0:y.range.slice(),
+          xl:x._length,yl:y._length};
+        svg.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      });
+      svg.addEventListener('pointermove',e=>{
+        if(!navDrag||navDrag.id!==e.pointerId)return;
+        const q=point(e);if(!q)return;
+        if(navDrag.kind==='pan'){
+          const x0=navDrag.x0.map(numeric),y0=navDrag.y0.map(Number);
+          const dx=(q.px-navDrag.px)*(x0[1]-x0[0])/navDrag.xl;
+          const dy=(q.py-navDrag.py)*(y0[1]-y0[0])/navDrag.yl;
+          Plotly.relayout(plot,{'xaxis.range':[new Date(x0[0]-dx).toISOString(),new Date(x0[1]-dx).toISOString()],
+            'yaxis.range':[y0[0]+dy,y0[1]+dy]});
+        }
+        e.preventDefault();
+      });
+      svg.addEventListener('pointerup',e=>{
+        if(!navDrag||navDrag.id!==e.pointerId)return;
+        const q=point(e);
+        if(navDrag.kind==='zoom'&&q&&Math.abs(q.px-navDrag.px)>8&&Math.abs(q.py-navDrag.py)>8){
+          const x0=navDrag.x0.map(numeric),y0=navDrag.y0.map(Number);
+          const xval=p=>x0[0]+p/navDrag.xl*(x0[1]-x0[0]);
+          const yval=p=>y0[1]-p/navDrag.yl*(y0[1]-y0[0]);
+          const a=[xval(navDrag.px),xval(q.px)].sort((a,b)=>a-b);
+          const b=[yval(navDrag.py),yval(q.py)].sort((a,b)=>a-b);
+          Plotly.relayout(plot,{'xaxis.range':a.map(v=>new Date(v).toISOString()),'yaxis.range':b});
+        }
+        navDrag=null;
+      });
+      svg.addEventListener('pointercancel',()=>{navDrag=null;});
       svg.addEventListener('pointerdown',e=>{if(!mode)return;const q=point(e);if(!q)return;e.preventDefault();e.stopPropagation();
         if(mode==='zone'){zoneStart=q;svg.setPointerCapture(e.pointerId);drawRays();}
         else if(mode==='add'){if(!Number.isFinite(q.t)||!Number.isFinite(q.p))return;if(rays.length>=100)rays.shift();rays.push({t:q.t,p:q.p});selected=rays.length-1;saveRays();drawRays();setMode('');}

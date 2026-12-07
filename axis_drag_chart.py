@@ -51,7 +51,7 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     #ray-layer{position:absolute;inset:0;width:100%;height:100%;z-index:10;pointer-events:none}
     /* Plotly controls must remain clickable even when the drawing SVG is active. */
     .modebar-container{z-index:31!important;pointer-events:auto!important}
-    </style></head><body><div id="root"><div id="plot"></div><div id="quote-line"></div><div id="quote-label"></div><div id="quote-status"></div><svg id="ray-layer"></svg><div id="ray-tools"><button id="ray-add">↦ Ray</button><button id="zone-add">▭ Zone</button><button id="ray-edit">Adjust</button><button id="ray-delete">Delete selected</button></div>
+    </style></head><body><div id="root"><div id="plot"></div><div id="quote-line"></div><div id="quote-label"></div><div id="quote-status"></div><svg id="ray-layer"></svg><div id="ray-tools"><button id="tool-pan">✋ Pan</button><button id="tool-zoom">⌕ Zoom</button><button id="ray-add">↦ Ray</button><button id="zone-add">▭ Zone</button><button id="ray-edit">Adjust</button><button id="ray-delete">Delete selected</button></div>
     <div id="price-hit" class="axis-hit" aria-label="Drag to scale price"></div>
     <div id="time-hit" class="axis-hit" aria-label="Drag to scale time"></div><div id="cross-h"></div><div id="cross-v"></div><div id="cross-price"></div></div>
     <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
@@ -120,6 +120,7 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
           stream.onerror=()=>{quoteStatus.textContent='Live trade stream unavailable · checking REST';};
         }catch(e){}
         pollQuote();setInterval(pollQuote,5000);
+        setInterval(()=>{if(latestQuote&&Date.now()-latestQuote.ts>12000){quoteStatus.textContent='STALE · no fresh trades received';quoteStatus.style.color='#f59e0b';}},3000);
       }
       // Restore user-controlled axis ranges when Streamlit replaces the iframe.
       try {
@@ -199,6 +200,15 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
       root.addEventListener('pointerdown',e=>{
         if(e.target.closest('.modebar'))setMode('');
       },true);
+      function setNavigation(which){
+        setMode('');
+        Plotly.relayout(plot,{'dragmode':which});
+        document.getElementById('tool-pan').style.background=which==='pan'?'#7543ad':'';
+        document.getElementById('tool-zoom').style.background=which==='zoom'?'#7543ad':'';
+      }
+      document.getElementById('tool-pan').onclick=()=>setNavigation('pan');
+      document.getElementById('tool-zoom').onclick=()=>setNavigation('zoom');
+      plot.addEventListener('click',()=>{});
       document.getElementById('ray-add').onclick=()=>setMode(mode==='add'?'':'add');
       document.getElementById('zone-add').onclick=()=>setMode(mode==='zone'?'':'zone');
       document.getElementById('ray-edit').onclick=()=>setMode(mode==='edit'?'':'edit');
@@ -268,6 +278,7 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
       Plotly.newPlot(plot,data.data,data.layout,cfg).then(()=>{
         zones();attach(price,'yaxis');attach(time,'xaxis');crosshair();drawRays();paintQuote();
         setMode('');
+        setNavigation('pan');
         plot.on('plotly_relayout',()=>{saveView();zones();drawRays();paintQuote();});
         plot.on('plotly_afterplot',()=>{drawRays();paintQuote();});
         window.addEventListener('resize',()=>Plotly.Plots.resize(plot).then(()=>{zones();drawRays();}));

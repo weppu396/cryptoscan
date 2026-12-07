@@ -164,6 +164,10 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
           const line=document.createElementNS('http://www.w3.org/2000/svg','line');
           for(const [k,v] of Object.entries({x1:x._offset+Math.max(0,a),x2:x._offset+x._length,y1:y._offset+b,y2:y._offset+b,stroke:'#a855f7','stroke-width':i===selected?3:1.7}))line.setAttribute(k,v);
           svg.appendChild(line);});}
+      // Return control to Plotly when a zoom/pan modebar tool is selected.
+      root.addEventListener('pointerdown',e=>{
+        if(e.target.closest('.modebar'))setMode('');
+      },true);
       document.getElementById('ray-add').onclick=()=>setMode(mode==='add'?'':'add');
       document.getElementById('zone-add').onclick=()=>setMode(mode==='zone'?'':'zone');
       document.getElementById('ray-edit').onclick=()=>setMode(mode==='edit'?'':'edit');

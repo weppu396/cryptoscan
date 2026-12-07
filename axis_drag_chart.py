@@ -77,7 +77,14 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
         try{
           const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),3000);
           try{
-            const response=await fetch('https://data-api.binance.vision/api/v3/ticker/price?symbol='+encodeURIComponent(liveSymbol),{signal:controller.signal,cache:'no-store'});
+            let response;
+            for(const host of ['https://data-api.binance.vision','https://api.binance.com','https://api1.binance.com']){
+              try{
+                response=await fetch(host+'/api/v3/ticker/price?symbol='+encodeURIComponent(liveSymbol),{signal:controller.signal,cache:'no-store'});
+                if(response.ok)break;
+              }catch(err){response=null;}
+            }
+            if(!response)throw Error('Price API blocked');
             if(!response.ok)throw Error('HTTP '+response.status);
             const result=await response.json(),value=Number(result.price);
             if(!Number.isFinite(value)||value<=0)throw Error('Invalid price');
@@ -86,7 +93,7 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
             quoteStatus.style.color='#22b8cf';
           }finally{clearTimeout(timeout);}
         }catch(e){
-          quoteStatus.textContent='Live quote unavailable (Binance endpoint); chart snapshot remains';
+          quoteStatus.textContent='STALE · Live price API blocked/unavailable; chart snapshot only';
           quoteStatus.style.color='#f59e0b';
           quoteLine.style.display='none';quoteLabel.style.display='none';
         }finally{quoteBusy=false;}

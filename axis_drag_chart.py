@@ -42,7 +42,7 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     #ray-tools{position:absolute;top:2px;left:8px;z-index:20;display:flex;gap:4px}
     #ray-tools button{background:#252b38;color:#e4d5ff;border:1px solid #69528d;border-radius:4px;padding:4px 8px;cursor:pointer}
     #ray-layer{position:absolute;inset:0;width:100%;height:100%;z-index:10;pointer-events:none}
-    </style></head><body><div id="root"><div id="plot"></div><svg id="ray-layer"></svg><div id="ray-tools"><button id="ray-add">↦ Ray</button><button id="ray-edit">Adjust</button><button id="ray-delete">Delete selected</button></div>
+    </style></head><body><div id="root"><div id="plot"></div><svg id="ray-layer"></svg><div id="ray-tools"><button id="ray-add">↦ Ray</button><button id="zone-add">▭ Zone</button><button id="ray-edit">Adjust</button><button id="ray-delete">Delete selected</button></div>
     <div id="price-hit" class="axis-hit" aria-label="Drag to scale price"></div>
     <div id="time-hit" class="axis-hit" aria-label="Drag to scale time"></div><div id="cross-h"></div><div id="cross-v"></div><div id="cross-price"></div></div>
     <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
@@ -85,34 +85,63 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
         time.style.height=Math.max(20,Math.min(36,root.clientHeight-(plotTop+plotH)))+'px';
       }
       const rayKey=__RAY_KEY__, svg=document.getElementById('ray-layer');
-      let rays=[], selected=-1, mode='', moving=false;
+      let rays=[], selected=-1, mode='', moving=false, zoneStart=null, zonesDrawn=[], selectedZone=-1;
       function loadRays(){if(rayKey)try{const v=JSON.parse(localStorage.getItem(rayKey)||'[]');if(Array.isArray(v))rays=v.filter(r=>Number.isFinite(r.t)&&Number.isFinite(r.p)).slice(-100)}catch(e){}}
       function saveRays(){if(rayKey)try{localStorage.setItem(rayKey,JSON.stringify(rays))}catch(e){}}
-      function setMode(m){mode=m;svg.style.pointerEvents=m?'auto':'none';svg.style.cursor=m==='add'?'crosshair':'ns-resize';
+      const zoneKey=rayKey.replace(':rays:',':zones:');
+      function loadZones(){try{const a=JSON.parse(localStorage.getItem(zoneKey)||'[]');if(Array.isArray(a))zonesDrawn=a.filter(z=>Number.isFinite(z.t)&&Number.isFinite(z.hi)&&Number.isFinite(z.lo)).slice(-100)}catch(e){}}
+      function saveZones(){try{localStorage.setItem(zoneKey,JSON.stringify(zonesDrawn))}catch(e){}}
+      function paintZones(){const f=plot._fullLayout;if(!f)return;const x=f.xaxis,y=f.yaxis;
+        zonesDrawn.forEach((z,i)=>{const a=x.l2p(z.t),top=y.l2p(z.hi),bottom=y.l2p(z.lo);
+          if(a>x._length||Math.max(top,bottom)<0||Math.min(top,bottom)>y._length)return;
+          const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');
+          const x0=x._offset+Math.max(0,a),x1=x._offset+x._length;
+          for(const [k,v] of Object.entries({x:x0,y:y._offset+Math.min(top,bottom),width:Math.max(0,x1-x0),height:Math.abs(bottom-top),fill:'rgba(56,189,248,0.14)',stroke:i===selectedZone?'#facc15':'#38bdf8','stroke-width':i===selectedZone?2.5:1.4,'pointer-events':'none'}))rect.setAttribute(k,v);
+          svg.appendChild(rect);
+        });}
+      function paintPreview(q){if(!zoneStart||!q)return;const f=plot._fullLayout,x=f.xaxis,y=f.yaxis;
+        const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');
+        const a=x._offset+Math.max(0,x.l2p(zoneStart.t)),b=x._offset+x._length;
+        const top=y._offset+Math.min(y.l2p(zoneStart.p),y.l2p(q.p));
+        for(const [k,v] of Object.entries({x:a,y:top,width:Math.max(0,b-a),height:Math.abs(y.l2p(zoneStart.p)-y.l2p(q.p)),fill:'rgba(56,189,248,0.20)',stroke:'#7dd3fc','stroke-width':2,'stroke-dasharray':'5 3','pointer-events':'none'}))rect.setAttribute(k,v);
+        svg.appendChild(rect);}
+
+      function setMode(m){mode=m;svg.style.pointerEvents=m?'auto':'none';svg.style.cursor=(m==='add'||m==='zone')?'crosshair':'ns-resize';
         document.getElementById('ray-add').style.background=m==='add'?'#7543ad':'';
-        document.getElementById('ray-edit').style.background=m==='edit'?'#7543ad':'';}
+        document.getElementById('ray-edit').style.background=m==='edit'?'#7543ad':'';
+        document.getElementById('zone-add').style.background=m==='zone'?'#7543ad':'';}
       function point(e){const f=plot._fullLayout,b=svg.getBoundingClientRect(),x=f.xaxis,y=f.yaxis;
         const px=e.clientX-b.left-x._offset,py=e.clientY-b.top-y._offset;
         if(px<0||px>x._length||py<0||py>y._length)return null;
         return {t:x.p2l(px),p:y.p2l(py),px,py};}
       function drawRays(){const f=plot._fullLayout;if(!f)return;const x=f.xaxis,y=f.yaxis;svg.replaceChildren();
+        paintZones();
         rays.forEach((r,i)=>{const a=x.l2p(r.t),b=y.l2p(r.p);
           if(a>x._length||b<0||b>y._length)return;
           const line=document.createElementNS('http://www.w3.org/2000/svg','line');
           for(const [k,v] of Object.entries({x1:x._offset+Math.max(0,a),x2:x._offset+x._length,y1:y._offset+b,y2:y._offset+b,stroke:'#a855f7','stroke-width':i===selected?3:1.7}))line.setAttribute(k,v);
           svg.appendChild(line);});}
       document.getElementById('ray-add').onclick=()=>setMode(mode==='add'?'':'add');
+      document.getElementById('zone-add').onclick=()=>setMode(mode==='zone'?'':'zone');
       document.getElementById('ray-edit').onclick=()=>setMode(mode==='edit'?'':'edit');
-      document.getElementById('ray-delete').onclick=()=>{if(selected>=0){rays.splice(selected,1);selected=-1;saveRays();drawRays();}else setMode('edit');};
+      document.getElementById('ray-delete').onclick=()=>{if(selectedZone>=0){zonesDrawn.splice(selectedZone,1);selectedZone=-1;saveZones();drawRays();}else if(selected>=0){rays.splice(selected,1);selected=-1;saveRays();drawRays();}else setMode('edit');};
       svg.addEventListener('pointerdown',e=>{if(!mode)return;const q=point(e);if(!q)return;e.preventDefault();
-        if(mode==='add'){if(!Number.isFinite(q.t)||!Number.isFinite(q.p))return;if(rays.length>=100)rays.shift();rays.push({t:q.t,p:q.p});selected=rays.length-1;saveRays();drawRays();setMode('');}
-        else{const x=plot._fullLayout.xaxis,y=plot._fullLayout.yaxis;let dist=12;selected=-1;
+        if(mode==='zone'){zoneStart=q;svg.setPointerCapture(e.pointerId);drawRays();}
+        else if(mode==='add'){if(!Number.isFinite(q.t)||!Number.isFinite(q.p))return;if(rays.length>=100)rays.shift();rays.push({t:q.t,p:q.p});selected=rays.length-1;saveRays();drawRays();setMode('');}
+        else{const x=plot._fullLayout.xaxis,y=plot._fullLayout.yaxis;let dist=12;selected=-1;selectedZone=-1;
+          zonesDrawn.forEach((z,i)=>{const start=x.l2p(z.t);const upper=y.l2p(z.hi),lower=y.l2p(z.lo);if(q.px>=start-8&&q.py>=Math.min(upper,lower)-6&&q.py<=Math.max(upper,lower)+6)selectedZone=i;});
           rays.forEach((r,i)=>{const d=Math.abs(y.l2p(r.p)-q.py);if(q.px>=x.l2p(r.t)-8&&d<dist){selected=i;dist=d;}});
-          moving=selected>=0;if(moving)svg.setPointerCapture(e.pointerId);drawRays();}});
-      svg.addEventListener('pointermove',e=>{if(!moving)return;const q=point(e);if(q&&selected>=0){rays[selected].p=q.p;saveRays();drawRays();}});
-      for(const ev of ['pointerup','pointercancel','lostpointercapture'])svg.addEventListener(ev,()=>{moving=false;});
-      window.addEventListener('storage',e=>{if(rayKey&&e.key===rayKey){loadRays();selected=-1;drawRays();}});
-      loadRays();
+          moving=selected>=0||selectedZone>=0;if(moving)svg.setPointerCapture(e.pointerId);drawRays();}});
+      svg.addEventListener('pointermove',e=>{const q=point(e);
+        if(mode==='zone'&&zoneStart){drawRays();paintPreview(q);return;}
+        if(!moving||!q)return;
+        if(selectedZone>=0){const z=zonesDrawn[selectedZone],mid=(z.hi+z.lo)/2,delta=q.p-mid;z.hi+=delta;z.lo+=delta;saveZones();drawRays();}
+        else if(selected>=0){rays[selected].p=q.p;saveRays();drawRays();}
+      });
+      svg.addEventListener('pointerup',e=>{if(mode==='zone'&&zoneStart){const q=point(e);if(q&&Math.abs(q.p-zoneStart.p)>1e-10){if(zonesDrawn.length>=100)zonesDrawn.shift();zonesDrawn.push({t:zoneStart.t,hi:Math.max(q.p,zoneStart.p),lo:Math.min(q.p,zoneStart.p)});selectedZone=zonesDrawn.length-1;selected=-1;saveZones();}zoneStart=null;setMode('');drawRays();}moving=false;});
+      for(const ev of ['pointercancel','lostpointercapture'])svg.addEventListener(ev,()=>{moving=false;if(zoneStart){zoneStart=null;drawRays();}});
+      window.addEventListener('storage',e=>{if(rayKey&&e.key===rayKey){loadRays();selected=-1;drawRays();}if(e.key===zoneKey){loadZones();selectedZone=-1;drawRays();}});
+      loadRays();loadZones();
       function crosshair(){
         const hide=()=>{for(const el of [crossH,crossV,crossPrice])el.style.display='none'};
         plot.addEventListener('pointermove',e=>{

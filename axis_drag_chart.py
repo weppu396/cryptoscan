@@ -105,9 +105,23 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
       try{const saved=JSON.parse(localStorage.getItem(quoteKey)||'null');acceptQuote(saved);}catch(e){}
       window.addEventListener('storage',e=>{if(e.key===quoteKey)try{acceptQuote(JSON.parse(e.newValue));}catch(err){}});
       if(typeof BroadcastChannel!=='undefined'){
-        const quotes=new BroadcastChannel('cryptoscan-live-quotes');
-        quotes.onmessage=e=>acceptQuote(e.data);
+        try{
+          const quotes=new BroadcastChannel('cryptoscan-live-quotes');
+          quotes.onmessage=e=>acceptQuote(e.data);
+        }catch(err){console.warn('Quote broadcast unavailable',err);}
       }
+      // Fragment HTML iframes can be recreated or miss a BroadcastChannel
+      // event. Re-read the most recent server quote without touching Plotly.
+      setInterval(()=>{
+        try{
+          const raw=localStorage.getItem(quoteKey);
+          if(raw)acceptQuote(JSON.parse(raw));
+        }catch(err){}
+        if(latestQuote&&Date.now()-latestQuote.ts>20000){
+          liveLabel.textContent='STALE '+latestQuote.price.toPrecision(8);
+          liveLabel.style.color='#f59e0b';
+        }
+      },1000);
       const rayKey=__RAY_KEY__, svg=document.getElementById('ray-layer');
       let rays=[], selected=-1, mode='', moving=false, zoneStart=null, zonesDrawn=[], selectedZone=-1;
       function loadRays(){if(rayKey)try{const v=JSON.parse(localStorage.getItem(rayKey)||'[]');if(Array.isArray(v))rays=v.filter(r=>Number.isFinite(r.t)&&Number.isFinite(r.p)).slice(-100)}catch(e){}}

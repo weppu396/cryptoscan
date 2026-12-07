@@ -135,6 +135,52 @@ def add_range_reversal_overlay(fig, signal_df, signal_ts, lookback=35):
     return True
 
 
+
+def add_hybrid_structure_overlay(fig, df, cfg, direction, plan=None):
+    """Annotate only confirmed, visible pivots and confirmed structural breaks.
+
+    Educational overlay: does not alter trade signals, stops, or targets.
+    """
+    from core.structure import find_swings, build_structure
+    import pandas as pd
+    if df is None or len(df) < 30:
+        return fig
+    # The final candle may still be forming; never confirm a pivot from it.
+    closed = df.iloc[:-1]
+    if len(closed) < 25:
+        return fig
+    left = max(2, int(getattr(cfg, "swing_left", 3)))
+    right = max(2, int(getattr(cfg, "swing_right", 3)))
+    swings = find_swings(closed, left, right)
+    recent = swings[-14:]
+    previous = {}
+    for pivot in swings:
+        typ = pivot["type"]
+        old = previous.get(typ)
+        label = ("HH" if pivot["price"] > old else "LH") if typ == "H" else ("HL" if pivot["price"] > old else "LL")
+        previous[typ] = pivot["price"]
+        if pivot not in recent or old is None:
+            continue
+        x = closed.index[pivot["idx"]]
+        fig.add_annotation(x=x, y=pivot["price"], text=label, showarrow=True,
+                           arrowhead=0, ax=0, ay=-23 if typ == "H" else 23,
+                           font=dict(color="#f6d55c" if typ == "H" else "#78c5ff", size=11),
+                           bgcolor="rgba(13,23,40,.85)", borderpad=2)
+    structure = build_structure(closed, cfg)
+    events = [("bos_up", "BOS ↑", "#f6d55c"), ("bos_dn", "BOS ↓", "#f6d55c"),
+              ("choch_up", "CHoCH ↑", "#ab8cff"), ("choch_dn", "CHoCH ↓", "#ab8cff")]
+    count = 0
+    for key, label, color in events:
+        for x in structure.index[structure[key].fillna(False)][-4:]:
+            price = float(closed.loc[x, "close"])
+            fig.add_annotation(x=x, y=price, text=label, showarrow=True,
+                               ax=0, ay=30 if "up" in key else -30,
+                               arrowhead=1, font=dict(size=10, color=color),
+                               bgcolor="rgba(13,23,40,.88)")
+            count += 1
+    return fig
+
+
 def build(df, cfg, direction, plan=None, chart_tf=None, analysis_df=None,
           htf_df=None, ltf_df=None, pair=None, bars=chart2.DEFAULT_BARS, symbol=None,
           strategy=None, signal_ts=None):
@@ -157,4 +203,6 @@ def build(df, cfg, direction, plan=None, chart_tf=None, analysis_df=None,
                        ltf_df=ltf_df, pair=pair, cfg=cfg, frames=frames, symbol=symbol)
     if strategy == "Range Reversal":
         add_range_reversal_overlay(fig, ltf_df, signal_ts)
+    if strategy is not None:
+        add_hybrid_structure_overlay(fig, df, cfg, direction, plan)
     return fig

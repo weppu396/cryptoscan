@@ -16,12 +16,15 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     config.setdefault("responsive", True)
     config.setdefault("displaylogo", False)
     config.setdefault("scrollZoom", True)
-    config.setdefault("displayModeBar", "hover")
+    config["displayModeBar"] = True
     # Selection tools have no trading function in this read-only chart.
     removed = set(config.get("modeBarButtonsToRemove", []))
     removed.update(("lasso2d", "select2d"))
     config["modeBarButtonsToRemove"] = sorted(removed)
     config["modeBarButtons"] = [[button for button in group if button not in ("lasso2d", "select2d")] for group in config.get("modeBarButtons", [])] if config.get("modeBarButtons") else config.get("modeBarButtons")
+    fig.update_layout(dragmode="zoom")
+    spec = json.dumps(fig.to_plotly_json(), cls=plotly.utils.PlotlyJSONEncoder)
+    live_symbol = str(kwargs.get("live_symbol") or "").upper().replace("/", "").split(":")[0]
     parts = str(fig.layout.uirevision or "").split("|")
     ray_key = "cryptoscan:rays:" + str(key or fig.layout.uirevision or "chart")
     view_key = "cryptoscan:view:" + str(key or fig.layout.uirevision or "chart")
@@ -39,21 +42,56 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     #cross-h{height:0;border-top:1px dashed rgba(220,230,245,.65)}
     #cross-v{width:0;border-left:1px dashed rgba(220,230,245,.45)}
     #cross-price{position:absolute;z-index:13;pointer-events:none;display:none;background:#29384b;color:#fff;font:12px sans-serif;padding:4px 5px;border-radius:3px;white-space:nowrap;transform:translateY(-50%)}
+    .modebar{z-index:30!important;opacity:1!important;visibility:visible!important;right:5px!important;top:3px!important}
     #ray-tools{position:absolute;top:2px;left:8px;z-index:20;display:flex;gap:4px}
     #ray-tools button{background:#252b38;color:#e4d5ff;border:1px solid #69528d;border-radius:4px;padding:4px 8px;cursor:pointer}
+    #quote-status{position:absolute;bottom:4px;left:8px;z-index:14;pointer-events:none;color:#f59e0b;font:11px sans-serif}
+    #quote-line{position:absolute;z-index:9;pointer-events:none;display:none;border-top:1px dashed #22b8cf}
+    #quote-label{position:absolute;z-index:14;pointer-events:none;display:none;color:#22b8cf;background:#10242a;font:12px sans-serif;padding:2px}
     #ray-layer{position:absolute;inset:0;width:100%;height:100%;z-index:10;pointer-events:none}
-    </style></head><body><div id="root"><div id="plot"></div><svg id="ray-layer"></svg><div id="ray-tools"><button id="ray-add">↦ Ray</button><button id="zone-add">▭ Zone</button><button id="ray-edit">Adjust</button><button id="ray-delete">Delete selected</button></div>
+    </style></head><body><div id="root"><div id="plot"></div><div id="quote-line"></div><div id="quote-label"></div><div id="quote-status"></div><svg id="ray-layer"></svg><div id="ray-tools"><button id="ray-add">↦ Ray</button><button id="zone-add">▭ Zone</button><button id="ray-edit">Adjust</button><button id="ray-delete">Delete selected</button></div>
     <div id="price-hit" class="axis-hit" aria-label="Drag to scale price"></div>
     <div id="time-hit" class="axis-hit" aria-label="Drag to scale time"></div><div id="cross-h"></div><div id="cross-v"></div><div id="cross-price"></div></div>
     <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
     <script>
-    const data=__DATA__, cfg=__CONFIG__, viewKey=__VIEW_KEY__;
+    const data=__DATA__, cfg=__CONFIG__, viewKey=__VIEW_KEY__, liveSymbol=__LIVE_SYMBOL__;
     const plot=document.getElementById('plot'), price=document.getElementById('price-hit'),
           time=document.getElementById('time-hit');
     const root=document.getElementById('root');
     const crossH=document.getElementById('cross-h'),crossV=document.getElementById('cross-v'),crossPrice=document.getElementById('cross-price');
     if(!window.Plotly){root.innerHTML='<p style="color:#ffb4b4">Chart library could not load. Check internet connection.</p>';}
     else {
+      const quoteLine=document.getElementById('quote-line'),quoteLabel=document.getElementById('quote-label'),quoteStatus=document.getElementById('quote-status');
+      let latestQuote=null,quoteBusy=false;
+      function paintQuote(){
+        const f=plot._fullLayout;if(!f||!latestQuote)return;
+        const x=f.xaxis,y=f.yaxis,py=y.l2p(latestQuote.price);
+        if(!Number.isFinite(py)||py<0||py>y._length){quoteLine.style.display='none';quoteLabel.style.display='none';return;}
+        quoteLine.style.cssText='display:block;left:'+x._offset+'px;top:'+(y._offset+py)+'px;width:'+x._length+'px';
+        quoteLabel.textContent='LIVE '+latestQuote.price.toPrecision(8);
+        quoteLabel.style.cssText='display:block;left:'+(x._offset+x._length+2)+'px;top:'+(y._offset+py-9)+'px';
+      }
+      async function pollQuote(){
+        if(quoteBusy||!liveSymbol||document.hidden)return;
+        quoteBusy=true;
+        try{
+          const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),3000);
+          try{
+            const response=await fetch('https://data-api.binance.vision/api/v3/ticker/price?symbol='+encodeURIComponent(liveSymbol),{signal:controller.signal,cache:'no-store'});
+            if(!response.ok)throw Error('HTTP '+response.status);
+            const result=await response.json(),value=Number(result.price);
+            if(!Number.isFinite(value)||value<=0)throw Error('Invalid price');
+            latestQuote={price:value,ts:Date.now()};paintQuote();
+            quoteStatus.textContent='Binance quote · '+new Date().toLocaleTimeString()+' · 5s';
+            quoteStatus.style.color='#22b8cf';
+          }finally{clearTimeout(timeout);}
+        }catch(e){
+          quoteStatus.textContent='Live quote unavailable (Binance endpoint); chart snapshot remains';
+          quoteStatus.style.color='#f59e0b';
+          quoteLine.style.display='none';quoteLabel.style.display='none';
+        }finally{quoteBusy=false;}
+      }
+      if(liveSymbol){pollQuote();setInterval(pollQuote,5000);}
       // Restore user-controlled axis ranges when Streamlit replaces the iframe.
       try {
         const saved=JSON.parse(sessionStorage.getItem(viewKey)||'null');
@@ -193,12 +231,12 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
           el.addEventListener(ev,()=>{state=null});
       }
       Plotly.newPlot(plot,data.data,data.layout,cfg).then(()=>{
-        zones();attach(price,'yaxis');attach(time,'xaxis');crosshair();drawRays();
-        plot.on('plotly_relayout',()=>{saveView();zones();drawRays();});
-        plot.on('plotly_afterplot',drawRays);
+        zones();attach(price,'yaxis');attach(time,'xaxis');crosshair();drawRays();paintQuote();
+        plot.on('plotly_relayout',()=>{saveView();zones();drawRays();paintQuote();});
+        plot.on('plotly_afterplot',()=>{drawRays();paintQuote();});
         window.addEventListener('resize',()=>Plotly.Plots.resize(plot).then(()=>{zones();drawRays();}));
       });
     }
     </script></body></html>"""
-    html = html.replace("__DATA__", spec.replace("</", "<\\/")).replace("__CONFIG__", json.dumps(config)).replace("__RAY_KEY__", json.dumps(ray_key)).replace("__VIEW_KEY__", json.dumps(view_key))
+    html = html.replace("__DATA__", spec.replace("</", "<\\/")).replace("__CONFIG__", json.dumps(config)).replace("__RAY_KEY__", json.dumps(ray_key)).replace("__VIEW_KEY__", json.dumps(view_key)).replace("__LIVE_SYMBOL__", json.dumps(live_symbol))
     components.html(html, height=height, scrolling=False)

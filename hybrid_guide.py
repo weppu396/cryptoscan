@@ -1,6 +1,7 @@
 """Display the user's exact two hybrid strategy reference images from assets/."""
 from pathlib import Path
 import streamlit as st
+import hashlib
 
 TREND = "Trend Continuation Hybrid"
 REVERSAL = "Zone Reversal + Liquidity Sweep Hybrid"
@@ -20,7 +21,9 @@ def render_guide(pattern=None):
         st.markdown(f"**{name}**")
         path = IMAGES[name]
         if path.is_file():
-            st.image(str(path), caption=f"{name} · original reference infographic", use_container_width=True)
+            image_bytes = path.read_bytes()
+            digest = hashlib.sha256(image_bytes).hexdigest()[:10]
+            st.image(image_bytes, caption=f"{name} · original PNG · {digest}", use_container_width=True)
         else:
             st.info(f"Original infographic is pending upload to assets/{path.name}.")
         if name == TREND:

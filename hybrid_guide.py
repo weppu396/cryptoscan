@@ -1,5 +1,6 @@
 """Two educational hybrid families; original trigger names remain visible."""
 import streamlit as st
+import streamlit.components.v1 as components
 
 TREND = "Trend Continuation Hybrid"
 REVERSAL = "Zone Reversal + Liquidity Sweep Hybrid"
@@ -40,5 +41,6 @@ def render_guide(pattern=None):
 <text x="28" y="395" fill="#ff7088" font-family="Arial" font-size="16">RED = structural stop-loss</text>
 <text x="28" y="422" fill="#2ddf9a" font-family="Arial" font-size="16">GREEN = structural take-profit</text>
 </svg>"""
-        st.image(svg.encode("utf-8"), caption=f"{name} · educational schematic, not a live chart", use_container_width=True)
+        components.html(svg, height=450, scrolling=False)
+        st.caption(f"{name} · educational schematic, not a live chart")
         st.caption("Trend: confirm HTF direction, retest and LTF structure. Reversal: confirm HTF zone, sweep/rejection and LTF structure shift. Volume, RSI and divergence improve quality but are not mandatory.")

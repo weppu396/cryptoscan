@@ -167,19 +167,29 @@ def add_hybrid_structure_overlay(fig, df, cfg, direction, plan=None):
                            arrowhead=0, ax=0, ay=-23 if typ == "H" else 23,
                            font=dict(color="#f6d55c" if typ == "H" else "#78c5ff", size=11),
                            bgcolor="rgba(13,23,40,.85)", borderpad=2)
-    # Confirmed swing-to-swing trendlines, never extended using future pivots.
+    # Continuation reference: confirmed higher lows for longs, lower highs for shorts.
+    # Extrapolate the observed slope to the last candle; do not fabricate pivots.
     import plotly.graph_objects as go
-    for typ, color in (("L", "#38bdf8"), ("H", "#f59e0b")):
-        pivots = [p for p in swings if p["type"] == typ][-3:]
-        if len(pivots) >= 2:
-            p1, p2 = pivots[-2:]
+    trend_type = "L" if direction in ("long", "bull", "up") else "H"
+    candidates = [p for p in swings if p["type"] == trend_type]
+    if len(candidates) >= 2:
+        p1, p2 = candidates[-2:]
+        valid = p2["price"] > p1["price"] if trend_type == "L" else p2["price"] < p1["price"]
+        if valid and p2["idx"] > p1["idx"]:
             x1, x2 = closed.index[p1["idx"]], closed.index[p2["idx"]]
-            fig.add_trace(go.Scatter(
-                x=[x1, x2], y=[p1["price"], p2["price"]],
-                mode="lines", name=f'{"Support" if typ == "L" else "Resistance"} trendline',
-                line=dict(color=color, width=2, dash="dash"),
-                hovertemplate="Confirmed swing trendline: %{y:.6g}<extra></extra>",
-                showlegend=False))
+            end_time = df.index[-1]
+            span = (x2 - x1).total_seconds()
+            projection = (end_time - x2).total_seconds()
+            if span > 0 and projection >= 0:
+                end_price = p2["price"] + (p2["price"] - p1["price"]) * projection / span
+                fig.add_trace(go.Scatter(
+                    x=[x1, x2, end_time],
+                    y=[p1["price"], p2["price"], end_price],
+                    mode="lines",
+                    name="HL support trendline" if trend_type == "L" else "LH resistance trendline",
+                    line=dict(color="#38bdf8" if trend_type == "L" else "#f59e0b", width=2),
+                    hovertemplate="Projected trendline: %{y:.6g}<extra></extra>",
+                    showlegend=False))
     structure = build_structure(closed, cfg.structure)
     events = [("bos_up", "BOS ↑", "#f6d55c"), ("bos_dn", "BOS ↓", "#f6d55c"),
               ("choch_up", "CHoCH ↑", "#ab8cff"), ("choch_dn", "CHoCH ↓", "#ab8cff")]

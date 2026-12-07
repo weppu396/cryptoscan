@@ -157,10 +157,11 @@ def add_hybrid_structure_overlay(fig, df, cfg, direction, plan=None):
     for pivot in swings:
         typ = pivot["type"]
         old = previous.get(typ)
-        label = ("HH" if pivot["price"] > old else "LH") if typ == "H" else ("HL" if pivot["price"] > old else "LL")
         previous[typ] = pivot["price"]
-        if pivot not in recent or old is None:
+        # The first swing of each type has no prior pivot to compare against.
+        if old is None or pivot not in recent:
             continue
+        label = ("HH" if pivot["price"] > old else "LH") if typ == "H" else ("HL" if pivot["price"] > old else "LL")
         x = closed.index[pivot["idx"]]
         fig.add_annotation(x=x, y=pivot["price"], text=label, showarrow=True,
                            arrowhead=0, ax=0, ay=-23 if typ == "H" else 23,

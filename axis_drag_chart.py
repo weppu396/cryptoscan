@@ -26,6 +26,7 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     ray_key = "cryptoscan:rays:" + str(key or fig.layout.uirevision or "chart")
     view_key = "cryptoscan:view:" + str(key or fig.layout.uirevision or "chart")
     quote_key = "cryptoscan:quote:" + str(key or fig.layout.uirevision or "chart")
+    live_symbol = str(kwargs.get("live_symbol") or "").upper().replace("/", "").replace(":", "").split(":")[0]
     html = """<!doctype html><html><head><meta charset="utf-8">
     <style>html,body{margin:0;background:#0f1116;overflow:hidden}
     #root{width:100%;height:100%;position:relative}
@@ -50,7 +51,7 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     <div id="time-hit" class="axis-hit" aria-label="Drag to scale time"></div><div id="cross-h"></div><div id="cross-v"></div><div id="cross-price"></div></div>
     <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
     <script>
-    const data=__DATA__, cfg=__CONFIG__, viewKey=__VIEW_KEY__, quoteKey=__QUOTE_KEY__;
+    const data=__DATA__, cfg=__CONFIG__, viewKey=__VIEW_KEY__, quoteKey=__QUOTE_KEY__, liveSymbol=__LIVE_SYMBOL__;
     const plot=document.getElementById('plot'), price=document.getElementById('price-hit'),
           time=document.getElementById('time-hit');
     const root=document.getElementById('root');
@@ -110,6 +111,38 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
           quotes.onmessage=e=>acceptQuote(e.data);
         }catch(err){console.warn('Quote broadcast unavailable',err);}
       }
+      // Poll a public exchange endpoint in this persistent iframe. Streamlit
+      // reruns destroy pointer drags, so the chart must never own a timer rerun.
+      let polling=false;
+      async function pollQuote(){
+        if(polling||!liveSymbol||document.hidden)return;
+        polling=true;
+        const symbol=liveSymbol.replace(/[^A-Z0-9]/g,'');
+        const urls=[
+          'https://data-api.binance.vision/api/v3/ticker/price?symbol='+encodeURIComponent(symbol),
+          'https://api.binance.com/api/v3/ticker/price?symbol='+encodeURIComponent(symbol)
+        ];
+        try{
+          for(const url of urls){
+            try{
+              const controller=new AbortController();
+              const timer=setTimeout(()=>controller.abort(),3500);
+              let response;
+              try{response=await fetch(url,{signal:controller.signal,cache:'no-store'});}
+              finally{clearTimeout(timer);}
+              if(!response.ok)continue;
+              const data=await response.json(),price=Number(data.price);
+              if(!Number.isFinite(price)||price<=0)continue;
+              const quote={key:quoteKey,price,ts:Date.now()};
+              acceptQuote(quote);
+              try{localStorage.setItem(quoteKey,JSON.stringify(quote));}catch(e){}
+              break;
+            }catch(err){}
+          }
+        }finally{polling=false;}
+      }
+      pollQuote();
+      setInterval(pollQuote,5000);
       // Fragment HTML iframes can be recreated or miss a BroadcastChannel
       // event. Re-read the most recent server quote without touching Plotly.
       setInterval(()=>{
@@ -238,5 +271,5 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
       });
     }
     </script></body></html>"""
-    html = html.replace("__DATA__", spec.replace("</", "<\\/")).replace("__CONFIG__", json.dumps(config)).replace("__RAY_KEY__", json.dumps(ray_key)).replace("__VIEW_KEY__", json.dumps(view_key)).replace("__QUOTE_KEY__", json.dumps(quote_key))
+    html = html.replace("__DATA__", spec.replace("</", "<\\/")).replace("__CONFIG__", json.dumps(config)).replace("__RAY_KEY__", json.dumps(ray_key)).replace("__VIEW_KEY__", json.dumps(view_key)).replace("__QUOTE_KEY__", json.dumps(quote_key)).replace("__LIVE_SYMBOL__", json.dumps(live_symbol))
     components.html(html, height=height, scrolling=False)

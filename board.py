@@ -124,7 +124,9 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                 plan = {"entry": s.entry, "sl": s.stop, "tp1": s.tp1,
                         "tp2": s.tp2, "bos_level": s.meta.get("bos_level"),
                         "bos_time": s.meta.get("bos_time")}
-                @st.fragment(run_every="5s")
+                # Keep the chart iframe mounted while a user draws rays/zones.
+                # A 5-second fragment rerun destroys an in-progress pointer drag.
+                @st.fragment
                 def live_chart():
                     # Preserve the full initial history; merge recent exchange candles.
                     history_key = f"{card_key}:history:{ctf}"
@@ -179,6 +181,19 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                                                key=f"{card_key}:chart:{ctf}",
                                                config={"scrollZoom": True, "displaylogo": False})
                 live_chart()
+                @st.fragment(run_every="5s")
+                def live_quote():
+                    try:
+                        ticker = ex.fetch_ticker(s.symbol)
+                        quote = float(ticker["last"])
+                        if not math.isfinite(quote) or quote <= 0:
+                            raise ValueError("Invalid quote")
+                        st.caption(f"Live quote · {s.symbol} · {quote:.8g} · 5s polling. Chart candles stay fixed while drawing; refresh chart to sync.")
+                    except Exception:
+                        st.caption("Live quote temporarily unavailable.")
+                live_quote()
+                if st.button("Refresh chart candles", key=f"{card_key}:refresh_chart:{ctf}"):
+                    live_chart()
                 with st.expander("How to read this chart"):
                     st.markdown(chart.legend_md())
         except Exception as e:

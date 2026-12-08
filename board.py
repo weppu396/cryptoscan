@@ -434,6 +434,49 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
                              "Setup Explanation": w.get("explanation", "Rescan required"),
                              "Status": w["reason"] + " — " + w.get("wait_reason", "")})
             st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+            st.caption("Select a watchlist coin to open its full interactive chart. Watchlist is WAIT-only, not an entry signal.")
+            watch_symbols = [w["symbol"] for w in bd["watchlist"]]
+            chosen_symbol = st.selectbox("Watchlist chart coin", watch_symbols, key="watch_chart_coin")
+            show_watch_chart = st.toggle("Show interactive watchlist chart", key="watch_chart_enabled")
+            if show_watch_chart:
+                w = next(item for item in bd["watchlist"] if item["symbol"] == chosen_symbol)
+                ctf = st.selectbox("Watchlist chart timeframe", CHART_TFS,
+                                   index=CHART_TFS.index(DEFAULT_CTF),
+                                   key="watch_chart_timeframe")
+                try:
+                    cfg = cfg_fn(exch, b_top, min_vol, ltf, min_rr, max_stop_atr, risk_pct, equity)
+                    venue_name = bd.get("venue", exch)
+                    ex, actual = resolve_fn(cfg, venue_name, proxy)
+                    if actual != venue_name:
+                        raise RuntimeError("Original watchlist exchange unavailable")
+                    htf, trig, frames = _auto_pair(load_fn, ex, chosen_symbol, cfg)
+                    history, _ = load_fn(ex, chosen_symbol, data_tf(ctf), 1500)
+                    if history is None or len(history) < 30:
+                        st.warning("Not enough candles to display this watchlist chart.")
+                    else:
+                        htf_df = reversal._frame(frames, htf)
+                        ltf_df = frames.get(trig)
+                        plan = {"entry": w["entry"], "sl": w["stop"],
+                                "tp1": w["tp1"], "tp2": w["tp2"]}
+                        fig = chart.build(history, cfg, w["side"], plan,
+                                          chart_tf=ctf,
+                                          analysis_df=ltf_df if ltf_df is not None else history.iloc[:-1],
+                                          htf_df=htf_df, ltf_df=ltf_df,
+                                          pair=(htf, trig), symbol=chosen_symbol,
+                                          strategy=w.get("strategy"))
+                        fig.update_layout(uirevision=f"watch:{venue_name}:{chosen_symbol}:{ctf}")
+                        st.caption(f"WAIT · {hybrid_guide.family(w.get('strategy', ''))} · HTF {htf} / LTF {trig} · {w.get('wait_reason', '')}")
+                        axis_drag_chart.plotly_chart(
+                            fig, use_container_width=True,
+                            key=f"watch:{venue_name}:{chosen_symbol}:chart:{ctf}",
+                            live_symbol=chosen_symbol,
+                            config={"scrollZoom": True, "displaylogo": False})
+                        with st.expander("How to read this chart"):
+                            st.markdown(chart.legend_md())
+                        st.info("Watchlist levels are from the last scan. Rebuild and reconfirm before considering a trade.")
+                except Exception as error:
+                    st.warning(f"Watchlist chart unavailable: {type(error).__name__}: {error}")
+
         else:
             st.info("No eligible extended candidates.")
     if bd:

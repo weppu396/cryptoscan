@@ -31,6 +31,8 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     html = """<!doctype html><html><head><meta charset="utf-8">
     <style>html,body{margin:0;width:100%;height:100%;background:#0f1116;overflow:hidden}
     #root{width:100%;height:100vh;position:relative}
+    :fullscreen #root{width:100vw;height:100vh}
+    #root:fullscreen{width:100vw;height:100vh;background:#0f1116}
     #plot{width:100%;height:100%}
     .axis-hit{position:absolute;z-index:12;background:transparent;touch-action:none;cursor:ns-resize}
     #time-hit{cursor:ew-resize}
@@ -52,7 +54,7 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     /* Plotly controls must remain clickable even when the drawing SVG is active. */
     .modebar-container{z-index:31!important;pointer-events:auto!important}
     .modebar-btn{pointer-events:auto!important}
-    </style></head><body><div id="root"><div id="plot"></div><div id="quote-line"></div><div id="quote-label"></div><div id="quote-status"></div><svg id="ray-layer"></svg><div id="ray-tools"><button id="ray-add">↦ Ray</button><button id="zone-add">▭ Zone</button><button id="ray-edit">Adjust</button><button id="ray-delete">Delete selected</button></div>
+    </style></head><body><div id="root"><div id="plot"></div><div id="quote-line"></div><div id="quote-label"></div><div id="quote-status"></div><svg id="ray-layer"></svg><div id="ray-tools"><button id="chart-fullscreen" title="Expand chart to full screen">⛶ Full Screen</button><button id="ray-add">↦ Ray</button><button id="zone-add">▭ Zone</button><button id="ray-edit">Adjust</button><button id="ray-delete">Delete selected</button></div>
     <div id="price-hit" class="axis-hit" aria-label="Drag to scale price"></div>
     <div id="time-hit" class="axis-hit" aria-label="Drag to scale time"></div><div id="cross-h"></div><div id="cross-v"></div><div id="cross-price"></div></div>
     <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
@@ -65,6 +67,24 @@ def plotly_chart(fig, use_container_width=True, key=None, config=None, **kwargs)
     if(!window.Plotly){root.innerHTML='<p style="color:#ffb4b4">Chart library could not load. Check internet connection.</p>';}
     else {
       const quoteLine=document.getElementById('quote-line'),quoteLabel=document.getElementById('quote-label'),quoteStatus=document.getElementById('quote-status');
+      const fullscreenButton=document.getElementById('chart-fullscreen');
+      function resizeChart(){
+        Plotly.Plots.resize(plot).then(()=>{zones();drawRays();paintQuote();});
+      }
+      fullscreenButton.addEventListener('click',async()=>{
+        try{
+          if(document.fullscreenElement)await document.exitFullscreen();
+          else await root.requestFullscreen({navigationUI:'hide'});
+        }catch(err){
+          quoteStatus.textContent='Fullscreen blocked by browser iframe permissions · try F11';
+          quoteStatus.style.color='#f59e0b';
+        }
+      });
+      document.addEventListener('fullscreenchange',()=>{
+        fullscreenButton.textContent=document.fullscreenElement?'⛶ Exit Full Screen':'⛶ Full Screen';
+        requestAnimationFrame(()=>setTimeout(resizeChart,100));
+      });
+
       let latestQuote=null,quoteBusy=false;
       function paintQuote(){
         const f=plot._fullLayout;if(!f||!latestQuote)return;

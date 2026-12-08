@@ -1257,7 +1257,10 @@ def render_pure_reversal():
             "R:R TP1": round(r["rr"], 2),
             "Confirmation": " · ".join(r["reasons"]),
         } for r in live_rows]), hide_index=True, use_container_width=True)
-        st.caption("Chart zones: HTF and LTF show only intact impulse zones containing their own POC. "
+        st.caption("Volume profile: HTF yellow (up candles) / blue (down candles); "
+                   "LTF green (up candles) / red (down candles). "
+                   "These are OHLCV estimates, not actual buy/sell order flow.")
+        st.caption("Chart zones: HTF and LTF show only intact impulse zones containing their own POC. 
                    "If none qualifies, no zone is drawn; the scanner zone column uses a separate pivot-zone model.")
         st.warning("APPROACHING/DEVELOPING = WATCH, not a trade. "
                    "Even CONFIRMED must be checked for a clean HTF BOS, zone, "
@@ -1287,7 +1290,8 @@ def render_pure_reversal():
                                   htf_df=_closed(hdf), ltf_df=_closed(ldf),
                                   pair=(r["htf"], r["ltf"]), symbol=r["symbol"],
                                   strategy="Pure Structure Reversal",
-                                  poc_zones_only=True)
+                                  poc_zones_only=True,
+                                  distinct_volume_colors=True)
                 axis_drag_chart.plotly_chart(
                     fig, use_container_width=True,
                     key=f"pure-rev:{r['symbol']}:{chart_tf}",

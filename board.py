@@ -290,6 +290,18 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                 st.success(msg)
             else:
                 st.error(msg)
+        if st.button("▶ Start Forward Test (no real order)", key=f"{card_key}:forward"):
+            try:
+                started = paper.start_forward(
+                    s.symbol, s.direction, s.entry, s.stop, s.tp1, s.tp2,
+                    hybrid_guide.family(s.meta.get("strategy") or s.pattern),
+                    venue, repr(key))
+                if started:
+                    st.success("Forward test saved: levels locked. Use Check Forward Tests to evaluate closed candles.")
+                else:
+                    st.info("This signal is already being tracked.")
+            except (OSError, ValueError) as error:
+                st.error(f"Forward test not saved: {error}")
         if c2.button("Log to paper", key=f"{card_key}:paper"):
             try:
                 opened = paper.open_trade(
@@ -540,6 +552,35 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
         "tp2": f"{s.tp2:,.6g} ({s.rr2:.2f}R)",
         "weighted": round(s.weighted_rr, 2),
     } for s in board]), hide_index=True, use_container_width=True)
+
+    with st.expander("📊 Forward Tests · Paper Only", expanded=False):
+        st.caption("Plans are locked at start. Checks use closed 1-minute candles on demand; no background tracking or orders. A missed history window cannot be reconstructed.")
+        if st.button("Check Forward Tests", key="board_forward_check"):
+            try:
+                cfg = cfg_fn(exch, b_top, min_vol, ltf, min_rr, max_stop_atr, risk_pct, equity)
+                venue_name = (bd or {}).get("venue", exch)
+                ex, actual = resolve_fn(cfg, venue_name, proxy)
+                if actual != venue_name:
+                    st.warning("Selected venue unavailable; results not checked.")
+                else:
+                    def _forward_load(symbol):
+                        candles, _ = load_fn(ex, symbol, "1m", 1000, 10)
+                        return candles
+                    results = paper.forward_check(_forward_load, venue=venue_name)
+                    st.info(f"Checked {len(results)} open forward tests. Same-candle ambiguity requires manual review.")
+            except Exception as error:
+                st.error(f"Forward test check failed: {type(error).__name__}")
+        tickets = [r for r in paper.book() if r.get("kind") == "FORWARD"]
+        if tickets:
+            st.dataframe(pd.DataFrame([{
+                "Coin": r["symbol"], "Strategy": r.get("strategy"),
+                "Side": r["dir"], "Entry": r["entry"], "SL": r["stop"],
+                "TP2": r["tp2"], "State": r["state"],
+                "Phase": r.get("phase"), "R": r.get("r"),
+                "Venue": r.get("venue"),
+            } for r in tickets[-100:]]), hide_index=True, use_container_width=True)
+        else:
+            st.caption("No forward tests yet. Open a setup and click Start Forward Test.")
 
     st.divider()
     for index, s in enumerate(board[:6]):

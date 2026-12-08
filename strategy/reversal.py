@@ -213,13 +213,28 @@ def _assess(symbol, hdf, ldf, htf, ltf, cfg, already: bool, q: float):
     win = len(ldf) - 1 - CONFIRM_WINDOW
     chop = "choch_up" if long else "choch_dn"
     bos = "bos_up" if long else "bos_dn"
-    sweep = bool(stt_l[chop].iloc[win:].any())
-    broken = bool(stt_l[bos].iloc[win:].any() or sweep)
+    # A countertrend reversal MUST break LTF structure in the proposed direction.
+    # Do not count a historical CHoCH that occurred before the HTF zone reaction.
+    zone_hits = ((ldf["low"] <= zone["high"]) &
+                 (ldf["high"] >= zone["low"])).to_numpy()
+    recent_hits = np.flatnonzero(zone_hits[max(0, win):])
+    last_touch = (max(0, win) + int(recent_hits[-1])
+                  if len(recent_hits) else None)
+    event_start = last_touch if last_touch is not None else len(ldf)
+    choch_events = np.flatnonzero(stt_l[chop].iloc[event_start:].to_numpy())
+    shift_at = (event_start + int(choch_events[-1])
+                if len(choch_events) else None)
+    sweep = shift_at is not None  # historical name kept for score/reasons
+    broken = bool(shift_at is not None and
+                  stt_l[bos].iloc[shift_at:].any())
 
     cq = 0
-    for i in range(max(2, len(ldf) - 5), len(ldf)):
-        cq = max(cq, candle_quality(ldf, i, al, "long" if long else "short")[1])
-    confirmed = broken and cq >= MIN_CANDLE_Q
+    if shift_at is not None:
+        # Confirmation candle must not predate the structural shift.
+        for i in range(max(2, shift_at, len(ldf) - 5), len(ldf)):
+            cq = max(cq, candle_quality(ldf, i, al,
+                                       "long" if long else "short")[1])
+    confirmed = sweep and cq >= MIN_CANDLE_Q
 
     if (long and price < stop) or (not long and price > stop):
         status = "INVALIDATED"
@@ -245,7 +260,11 @@ def _assess(symbol, hdf, ldf, htf, ltf, cfg, already: bool, q: float):
 
     reasons = [f"pair {cap_htf(htf)}/{cap_ltf(ltf)}"]
     if sweep:
-        reasons.append(f"{ltf} CHoCH")
+        reasons.append(f"{ltf} CHoCH after zone touch")
+    else:
+        reasons.append("WAIT: LTF CHoCH after zone touch required")
+    if broken:
+        reasons.append(f"{ltf} follow-through BOS")
     if cq:
         reasons.append(f"candle {cq}")
     if extended:

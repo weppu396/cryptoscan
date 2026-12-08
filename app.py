@@ -1156,7 +1156,7 @@ if MODE == "Spot":
     NAMES = ["Overview", "Accumulate", "Setups", "SMC", "Sizer", "Radar",
              "Portfolio", "SOP", "Analysis", "Learn", "Guide"]
 else:
-    NAMES = ["Overview", "Setups", "Pure Reversal", "SMC", "Sizer", "Radar", "Portfolio",
+    NAMES = ["Overview", "Setups", "SMC", "Sizer", "Radar", "Portfolio",
              "Paper", "Backtest", "Macro", "Alerts", "Journal", "SOP", "Analysis",
              "Learn", "Guide"]
 T = dict(zip(NAMES, st.tabs(NAMES)))

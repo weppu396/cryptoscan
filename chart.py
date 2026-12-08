@@ -207,7 +207,8 @@ def add_hybrid_structure_overlay(fig, df, cfg, direction, plan=None):
 
 def build(df, cfg, direction, plan=None, chart_tf=None, analysis_df=None,
           htf_df=None, ltf_df=None, pair=None, bars=chart2.DEFAULT_BARS, symbol=None,
-          strategy=None, signal_ts=None, poc_zones_only=False):
+          strategy=None, signal_ts=None, poc_zones_only=False,
+          distinct_volume_colors=False):
     adf = analysis_df if analysis_df is not None else df
     htf_tf, ltf_tf = pair if pair else ("30m", "3m")
     frame = merge_frames(htf_df, ltf_df, cfg, htf_tf, ltf_tf)
@@ -225,7 +226,8 @@ def build(df, cfg, direction, plan=None, chart_tf=None, analysis_df=None,
     fig = chart2.build(df, frame, direction, p, mode="analysis", bars=bars,
                        chart_tf=chart_tf, analysis_df=adf, htf_df=htf_df,
                        ltf_df=ltf_df, pair=pair, cfg=cfg, frames=frames, symbol=symbol,
-                       poc_zones_only=poc_zones_only)
+                       poc_zones_only=poc_zones_only,
+                       distinct_volume_colors=distinct_volume_colors)
     # Strategy-specific overlays are independent of the exchange live quote.
     # Plot only observed data; never invent a BOS, pivot or trendline.
     import plotly.graph_objects as go

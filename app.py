@@ -1260,7 +1260,7 @@ def render_pure_reversal():
         st.caption("Volume profile: HTF yellow (up candles) / blue (down candles); "
                    "LTF green (up candles) / red (down candles). "
                    "These are OHLCV estimates, not actual buy/sell order flow.")
-        st.caption("Chart zones: HTF and LTF show only intact impulse zones containing their own POC. 
+        st.caption("Chart zones: HTF and LTF show only intact impulse zones containing their own POC. "
                    "If none qualifies, no zone is drawn; the scanner zone column uses a separate pivot-zone model.")
         st.warning("APPROACHING/DEVELOPING = WATCH, not a trade. "
                    "Even CONFIRMED must be checked for a clean HTF BOS, zone, "

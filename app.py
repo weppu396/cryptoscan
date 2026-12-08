@@ -1153,7 +1153,7 @@ st.caption("Source: CoinGecko and alternative.me. Cached two minutes.")
 st.write("")
 
 if MODE == "Spot":
-    NAMES = ["Overview", "Accumulate", "Setups", "Pure Reversal", "SMC", "Sizer", "Radar",
+    NAMES = ["Overview", "Accumulate", "Setups", "SMC", "Sizer", "Radar",
              "Portfolio", "SOP", "Analysis", "Learn", "Guide"]
 else:
     NAMES = ["Overview", "Setups", "Pure Reversal", "SMC", "Sizer", "Radar", "Portfolio",
@@ -1213,6 +1213,8 @@ def order_card(plan: dict, symbol: str, side: str, tf: str = "") -> None:
 
 if MODE == "Spot":
     with T["Setups"]:
+        with st.expander("SZVR / Pure Reversal · Structure + Zones + Volume", expanded=False):
+            render_pure_reversal()
         board.render(cached_scan, build_cfg, _resolve, _load, _norm, order_card,
                      notify, exch, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct,
                      equity, recent, proxy.strip() or None, relax, need_smc,
@@ -1313,6 +1315,8 @@ if MODE == "Spot":
 
 if MODE == "Trade":
     with T["Setups"]:
+        with st.expander("SZVR / Pure Reversal · Structure + Zones + Volume", expanded=False):
+            render_pure_reversal()
         scan_view = st.radio("Setup scan", ["Hybrid strategies · swing first + intraday",
                                            "Hybrid strategies · intraday board"], horizontal=True)
         swing_only = False
@@ -1828,7 +1832,7 @@ with T["Radar"]:
         st.info("Press Scan reversals.")
 
 
-with T["Pure Reversal"]:
+def render_pure_reversal():
     ui.section("Pure Reversal Screener", "HTF structure → BOS → supply/demand → volume context → LTF reversal confirmation.")
     st.caption("Practice-only research. A zone touch alone is NOT a confirmed reversal. "
                "This uses the existing structure/zone and CHoCH/BOS + candle-quality reversal engine; "

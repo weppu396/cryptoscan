@@ -1153,10 +1153,10 @@ st.caption("Source: CoinGecko and alternative.me. Cached two minutes.")
 st.write("")
 
 if MODE == "Spot":
-    NAMES = ["Overview", "Accumulate", "Setups", "SMC", "Sizer", "Radar",
+    NAMES = ["Overview", "Accumulate", "Setups", "Pure Reversal", "SMC", "Sizer", "Radar",
              "Portfolio", "SOP", "Analysis", "Learn", "Guide"]
 else:
-    NAMES = ["Overview", "Setups", "SMC", "Sizer", "Radar", "Portfolio",
+    NAMES = ["Overview", "Setups", "Pure Reversal", "SMC", "Sizer", "Radar", "Portfolio",
              "Paper", "Backtest", "Macro", "Alerts", "Journal", "SOP", "Analysis",
              "Learn", "Guide"]
 T = dict(zip(NAMES, st.tabs(NAMES)))
@@ -1826,6 +1826,84 @@ with T["Radar"]:
                 hide_index=True, use_container_width=True)
     else:
         st.info("Press Scan reversals.")
+
+
+with T["Pure Reversal"]:
+    ui.section("Pure Reversal Screener", "HTF structure → BOS → supply/demand → volume context → LTF reversal confirmation.")
+    st.caption("Practice-only research. A zone touch alone is NOT a confirmed reversal. "
+               "This uses the existing structure/zone and CHoCH/BOS + candle-quality reversal engine; "
+               "volume-profile POC alignment is not yet a mandatory validation gate.")
+    rev_count = st.slider("Reversal coin coverage (major liquid markets)", 5, min(30, len(MAJORS)),
+                          min(12, len(MAJORS)), key="pure_rev_count")
+    if st.button("Scan Pure Reversals", key="pure_rev_scan", type="primary"):
+        try:
+            with st.spinner("Scanning closed HTF/LTF candles for reversal candidates..."):
+                pure_rows, pure_venue = cached_reversal(
+                    exch, exch, proxy.strip() or None, tuple(MAJORS[:rev_count]))
+            st.session_state["pure_rev_rows"] = pure_rows
+            st.session_state["pure_rev_venue"] = pure_venue
+        except Exception as error:
+            st.error(f"Reversal scan failed: {type(error).__name__}: {error}")
+    pure_rows = st.session_state.get("pure_rev_rows", [])
+    if pure_rows:
+        live_rows, expired_rows = reversal.rank(pure_rows)
+        st.caption(f"{len(live_rows)} developing/current candidates · "
+                   f"{len(expired_rows)} missed/invalidated · "
+                   f"venue {st.session_state.get('pure_rev_venue', '—')}")
+        st.dataframe(pd.DataFrame([{
+            "Coin": r["symbol"], "Side": r["direction"],
+            "Status": r["status"], "HTF / LTF": f"{r['htf']} / {r['ltf']}",
+            "HTF bias": r["bias"], "Zone": f"{r['zone'][0]:.6g} – {r['zone'][1]:.6g}",
+            "Distance (ATR)": r["dist_atr"], "Entry": r["entry"],
+            "SL": r["stop"], "TP1": r["tp1"], "TP2": r["tp2"],
+            "R:R TP1": round(r["rr"], 2),
+            "Confirmation": " · ".join(r["reasons"]),
+        } for r in live_rows]), hide_index=True, use_container_width=True)
+        st.warning("APPROACHING/DEVELOPING = WATCH, not a trade. "
+                   "Even CONFIRMED must be checked for a clean HTF BOS, zone, "
+                   "volume profile, and a valid LTF trigger before demo execution.")
+        choices = live_rows + expired_rows
+        chosen = st.selectbox("Open reversal chart", range(len(choices)),
+                              format_func=lambda i: f"{choices[i]['symbol']} · {choices[i]['direction']} · {choices[i]['status']}",
+                              key="pure_rev_choice")
+        r = choices[chosen]
+        chart_tf = st.selectbox("Reversal chart timeframe",
+                                ["5m", "15m", "30m", "1h", "4h"],
+                                index=2, key="pure_rev_chart_tf")
+        if st.button("Load reversal chart", key="pure_rev_chart_button"):
+            try:
+                cfg = build_cfg(exch, top, min_vol, ltf, min_rr, max_stop_atr, risk_pct, equity)
+                ex, actual = _resolve(cfg, st.session_state.get("pure_rev_venue", exch),
+                                      proxy.strip() or None)
+                history, _ = _load(ex, r["symbol"], data_tf(chart_tf), 1500, 60)
+                hdf, _ = _load(ex, r["symbol"], r["htf"], 600, 60)
+                ldf, _ = _load(ex, r["symbol"], r["ltf"], 1000, 120)
+                if history is None or hdf is None or ldf is None:
+                    raise ValueError("Required chart candles unavailable")
+                fig = chart.build(history, cfg, r["direction"],
+                                  {"entry": r["entry"], "sl": r["stop"],
+                                   "tp1": r["tp1"], "tp2": r["tp2"]},
+                                  chart_tf=chart_tf, analysis_df=_closed(ldf),
+                                  htf_df=_closed(hdf), ltf_df=_closed(ldf),
+                                  pair=(r["htf"], r["ltf"]), symbol=r["symbol"],
+                                  strategy="Pure Structure Reversal")
+                axis_drag_chart.plotly_chart(
+                    fig, use_container_width=True,
+                    key=f"pure-rev:{r['symbol']}:{chart_tf}",
+                    live_symbol=r["symbol"],
+                    config={"scrollZoom": True, "displaylogo": False})
+            except Exception as error:
+                st.error(f"Chart unavailable: {type(error).__name__}: {error}")
+        with st.expander("Teacher's reversal checklist"):
+            st.markdown("""1. Identify HTF trend, HH/HL or LH/LL, and the last confirmed BOS.
+2. Mark the relevant HTF demand (LONG) or supply (SHORT) zone.
+3. Check volume profile: does POC/HVN support that zone? If not, treat as weaker.
+4. Wait for price to reach/reject the zone; check LTF structure for CHoCH/BOS.
+5. Seek a valid rejection candle, hammer/engulfing or double bottom/top as confluence.
+6. Place the hypothetical stop beyond the defended zone with a buffer; use opposing HTF levels as targets.
+7. No confirmed trigger = WAIT. Never assume high win probability from a scanner score.""")
+    else:
+        st.info("Click Scan Pure Reversals to find practice candidates.")
 
 
 with T["Portfolio"]:

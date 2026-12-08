@@ -188,7 +188,7 @@ def _classify(swings, atr, eq_tol):
     return out
 
 
-def _profile(fig, df, bars, axis, side):
+def _profile(fig, df, bars, axis, side, distinct_colors=False):
     """Right-align both profiles on a volume axis separate from candle time."""
     b0, b1 = 0.0, 1.0
     vp = profile_histogram(df, lookback=min(len(df), max(bars, 140)))
@@ -198,10 +198,12 @@ def _profile(fig, df, bars, axis, side):
     scale = vp["hist"].max()
     up = vp["up"] / scale
     down = vp["down"] / scale
-    opacity = 0.53 if side == "htf" else 0.95
+    opacity = 0.76 if side == "htf" and distinct_colors else (0.53 if side == "htf" else 0.95)
+    up_color = f"rgba(250,204,21,{opacity})" if distinct_colors and side == "htf" else f"rgba(22,199,132,{opacity})"
+    down_color = f"rgba(56,189,248,{opacity})" if distinct_colors and side == "htf" else f"rgba(234,57,67,{opacity})"
     for label, lengths, base, color in (
-        ("Up-candle volume", up, b1, f"rgba(22,199,132,{opacity})"),
-        ("Down-candle volume", down, b1 - up, f"rgba(234,57,67,{opacity})"),
+        ("Up-candle volume", up, b1, up_color),
+        ("Down-candle volume", down, b1 - up, down_color),
     ):
         fig.add_trace(go.Bar(y=vp["centers"], x=-lengths, base=base, orientation="h",
                              marker=dict(color=color, line=dict(width=0)),
@@ -268,7 +270,8 @@ def _legend_row(fig, text, index):
 def build(df, frame, direction, plan=None, mode="analysis", layers=None,
           bars=DEFAULT_BARS, chart_tf=None, analysis_df=None,
           htf_df=None, ltf_df=None, pair=None, cfg=None,
-          frames=None, symbol=None, poc_zones_only=False) -> go.Figure:
+          frames=None, symbol=None, poc_zones_only=False,
+          distinct_volume_colors=False) -> go.Figure:
     """frames maps Layer -> the frame that layer's indices belong to."""
     if mode not in MODES:
         raise ValueError(mode)
@@ -542,7 +545,8 @@ def build(df, frame, direction, plan=None, mode="analysis", layers=None,
             if source is None or (side == "htf" and len(source) < 30):
                 continue
             try:
-                profiles[side] = _profile(fig, source, window, gutter_ref, side) or {}
+                profiles[side] = _profile(fig, source, window, gutter_ref, side,
+                                          distinct_colors=distinct_volume_colors) or {}
             except Exception:
                 continue
 

@@ -95,6 +95,20 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                      f"{hybrid_guide.family(s.meta.get('strategy') or s.pattern)} · "
                      f"{s.meta.get('status')} · conf {conf:.0f}/100"):
         st.caption(f"Setup scan **{s.meta.get('htf') or '—'} HTF / {scan_tf} LTF**")
+        st.caption("Forward-test THIS setup without placing a real order:")
+        if st.button("▶ Start Forward Test (no real order)", key=f"{card_key}:forward"):
+            try:
+                started = paper.start_forward(
+                    s.symbol, s.direction, s.entry, s.stop, s.tp1, s.tp2,
+                    hybrid_guide.family(s.meta.get("strategy") or s.pattern),
+                    venue, repr(signal_key(venue, s)))
+                if started:
+                    st.success("Forward test saved: levels locked. Use Check Forward Tests to evaluate closed candles.")
+                else:
+                    st.info("This signal is already being tracked.")
+            except (OSError, ValueError) as error:
+                st.error(f"Forward test not saved: {error}")
+
         st.caption(f"Underlying pattern: {s.meta.get('strategy') or s.pattern}")
         hybrid_guide.render_guide(s.meta.get('strategy') or s.pattern)
         try:
@@ -290,18 +304,6 @@ def _card(card_key, s, r, sm, venue, top, min_vol, ltf, min_rr, max_stop_atr, ri
                 st.success(msg)
             else:
                 st.error(msg)
-        if st.button("▶ Start Forward Test (no real order)", key=f"{card_key}:forward"):
-            try:
-                started = paper.start_forward(
-                    s.symbol, s.direction, s.entry, s.stop, s.tp1, s.tp2,
-                    hybrid_guide.family(s.meta.get("strategy") or s.pattern),
-                    venue, repr(key))
-                if started:
-                    st.success("Forward test saved: levels locked. Use Check Forward Tests to evaluate closed candles.")
-                else:
-                    st.info("This signal is already being tracked.")
-            except (OSError, ValueError) as error:
-                st.error(f"Forward test not saved: {error}")
         if c2.button("Log to paper", key=f"{card_key}:paper"):
             try:
                 opened = paper.open_trade(
@@ -434,6 +436,25 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
                              "Setup Explanation": w.get("explanation", "Rescan required"),
                              "Status": w["reason"] + " — " + w.get("wait_reason", "")})
             st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+            st.markdown("**Forward-test a specific WAIT setup**")
+            st.caption("Each button saves only that coin's current watchlist plan. WAIT signals are observation-only.")
+            for idx, w in enumerate(bd["watchlist"]):
+                label = f"▶ Forward Test · {w['symbol']} · {w['side'].upper()} · {hybrid_guide.family(w.get('strategy', ''))}"
+                if st.button(label, key=f"watch_forward:{idx}:{w['symbol']}", use_container_width=True):
+                    try:
+                        identity = repr((bd.get("venue", exch), w["symbol"], w["side"],
+                                         w["entry"], w["stop"], w["tp2"], bd.get("scanned_at")))
+                        created = paper.start_forward(
+                            w["symbol"], w["side"], w["entry"], w["stop"],
+                            w["tp1"], w["tp2"], hybrid_guide.family(w.get("strategy", "")),
+                            bd.get("venue", exch), identity)
+                        if created:
+                            st.success(f"{w['symbol']} forward test saved. Open Forward Tests and click Check Forward Tests to evaluate.")
+                        else:
+                            st.info(f"{w['symbol']} from this scan is already tracked.")
+                    except (OSError, ValueError) as error:
+                        st.error(f"Could not start {w['symbol']}: {error}")
+
             st.caption("Select a watchlist coin to open its full interactive chart. Watchlist is WAIT-only, not an entry signal.")
             watch_symbols = [w["symbol"] for w in bd["watchlist"]]
             chosen_symbol = st.selectbox("Watchlist chart coin", watch_symbols, key="watch_chart_coin")
@@ -596,7 +617,7 @@ def render(scan_fn, cfg_fn, resolve_fn, load_fn, norm_fn, order_card, notify,
         "weighted": round(s.weighted_rr, 2),
     } for s in board]), hide_index=True, use_container_width=True)
 
-    with st.expander("📊 Forward Tests · Paper Only", expanded=False):
+    with st.expander("📊 Forward Tests · Results & Check (start tests inside each setup)", expanded=False):
         st.caption("Plans are locked at start. Checks use closed 1-minute candles on demand; no background tracking or orders. A missed history window cannot be reconstructed.")
         if st.button("Check Forward Tests", key="board_forward_check"):
             try:

@@ -268,7 +268,7 @@ def _legend_row(fig, text, index):
 def build(df, frame, direction, plan=None, mode="analysis", layers=None,
           bars=DEFAULT_BARS, chart_tf=None, analysis_df=None,
           htf_df=None, ltf_df=None, pair=None, cfg=None,
-          frames=None, symbol=None) -> go.Figure:
+          frames=None, symbol=None, poc_zones_only=False) -> go.Figure:
     """frames maps Layer -> the frame that layer's indices belong to."""
     if mode not in MODES:
         raise ValueError(mode)
@@ -559,15 +559,28 @@ def build(df, frame, direction, plan=None, mode="analysis", layers=None,
             if source is None or source.empty or not hasattr(frame, "state_at"):
                 continue
             trend = frame.state_at(layer, len(source) - 1)
-            if trend not in ("up", "down"):
+            if trend not in ("up", "down") and not poc_zones_only:
                 continue
             profile = (profiles.get(label.lower()) if profile_source is not None
                        and source.index.equals(profile_source.index) else None)
             try:
                 if not profile:
                     profile = profile_histogram(source, lookback=max(window, 140))
-                zones = chart_zones(source, zone_cfg, trend=trend, profile=profile,
-                                    right_edge=structure_end)
+                poc = profile.get("poc")
+                if poc_zones_only:
+                    # Reversal mode: HTF may be range/unclear; inspect both impulse
+                    # directions and draw only zones actually containing HTF/LTF POC.
+                    zones = []
+                    if poc is not None and np.isfinite(poc):
+                        for candidate_trend in ("up", "down"):
+                            found = chart_zones(source, zone_cfg, trend=candidate_trend,
+                                                profile=profile, right_edge=structure_end)
+                            zones.extend(z for z in found if z["low"] <= poc <= z["high"])
+                    zones.sort(key=lambda z: (z.get("profile_share") or 0), reverse=True)
+                    zones = zones[:1]
+                else:
+                    zones = chart_zones(source, zone_cfg, trend=trend, profile=profile,
+                                        right_edge=structure_end)
             except Exception:
                 continue
             poc = profile.get("poc")

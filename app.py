@@ -1017,9 +1017,9 @@ def cached_radar(exchange, preferred, proxy):
 
 
 @st.cache_data(ttl=120, show_spinner=False)
-def cached_reversal(exchange, preferred, proxy, symbols):
+def cached_reversal(exchange, preferred, proxy, symbols, volume_floor=5e6):
     """3m, 5m and 15m per symbol. HTF 30m/1h, LTF 3m/5m, both by setup."""
-    cfg = build_cfg(exchange, 40, 30e6, reversal.SCALP, 2.0, 3.5, 0.5, 10000)
+    cfg = build_cfg(exchange, min(100, len(symbols)), volume_floor, reversal.SCALP, 2.0, 3.5, 0.5, 10000)
     ex, name = _resolve(cfg, preferred, proxy)
     try:
         held = {r["symbol"] for r in paper.open_rows()}
@@ -1028,7 +1028,7 @@ def cached_reversal(exchange, preferred, proxy, symbols):
     rows = []
     for c in symbols:
         try:
-            ldf, used = _load(ex, f"{c}/USDT:USDT", reversal.SCALP,
+            ldf, used = _load(ex, (c if "/" in c else f"{c}/USDT:USDT"), reversal.SCALP,
                               reversal.LTF_BARS, reversal.MIN_LTF_BARS)
             if ldf is None:
                 continue
@@ -1216,21 +1216,36 @@ def render_pure_reversal():
     st.caption("Practice-only research. A zone touch alone is NOT a confirmed reversal. "
                "This uses the existing structure/zone and CHoCH/BOS + candle-quality reversal engine; "
                "volume-profile POC alignment is not yet a mandatory validation gate.")
-    rev_count = st.slider("Reversal coin coverage (major liquid markets)", 5, min(30, len(MAJORS)),
-                          min(12, len(MAJORS)), key="pure_rev_count")
+    rev_count = st.slider("Reversal coin coverage", 10, 100, 50, step=10, key="pure_rev_count")
+    rev_floor = st.select_slider("Minimum 24h quote volume for reversal scan",
+                                 [1e6, 3e6, 5e6, 10e6, 30e6, 50e6],
+                                 value=5e6, format_func=lambda v: f"${v/1e6:g}M",
+                                 key="pure_rev_volume")
+    st.caption("Both 30m/3m and 1h/5m are assessed by the existing auto-pair engine; "
+               "the cleaner structure wins. More coins may mean a slower scan.")
     if st.button("Scan Pure Reversals", key="pure_rev_scan", type="primary"):
         try:
-            with st.spinner("Scanning closed HTF/LTF candles for reversal candidates..."):
-                pure_rows, pure_venue = cached_reversal(
-                    exch, exch, proxy.strip() or None, tuple(MAJORS[:rev_count]))
-            st.session_state["pure_rev_rows"] = pure_rows
-            st.session_state["pure_rev_venue"] = pure_venue
+            with st.spinner("Selecting liquid markets and scanning closed HTF/LTF candles..."):
+                cfg = build_cfg(exch, rev_count, rev_floor, reversal.SCALP,
+                                2.0, 3.5, risk_pct, equity)
+                ex, venue = _resolve(cfg, exch, proxy.strip() or None)
+                symbols, universe_note = build_universe(ex, cfg)
+                if not symbols:
+                    st.warning(f"No liquidity-verified coins available: {universe_note}")
+                else:
+                    pure_rows, pure_venue = cached_reversal(
+                        exch, venue, proxy.strip() or None, tuple(symbols), rev_floor)
+                    st.session_state["pure_rev_rows"] = pure_rows
+                    st.session_state["pure_rev_venue"] = pure_venue
+                    st.session_state["pure_rev_universe"] = len(symbols)
+                    st.session_state["pure_rev_note"] = universe_note
         except Exception as error:
             st.error(f"Reversal scan failed: {type(error).__name__}: {error}")
     pure_rows = st.session_state.get("pure_rev_rows", [])
     if pure_rows:
         live_rows, expired_rows = reversal.rank(pure_rows)
-        st.caption(f"{len(live_rows)} developing/current candidates · "
+        st.caption(f"{st.session_state.get('pure_rev_universe', 0)} liquidity-qualified coins checked · "
+                   f"{len(live_rows)} developing/current candidates · "
                    f"{len(expired_rows)} missed/invalidated · "
                    f"venue {st.session_state.get('pure_rev_venue', '—')}")
         st.dataframe(pd.DataFrame([{

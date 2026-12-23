@@ -118,9 +118,10 @@ def render(exch, top, min_vol, min_rr, max_stop_atr, risk_pct, equity, proxy,
 
         # Coin Intelligence: independently score both directions from completed candles.
         score_price = float(closed["close"].iloc[-1])
+        score_atr = float(ind["atr"].iloc[t]) if pd.notna(ind["atr"].iloc[t]) else score_price * 0.01
         candle_q, zone_dist, zone_inside, av_scores = {}, {}, {}, {}
         for score_side in ("long", "short"):
-            _, _, candle_q[score_side] = latest_candle(closed, atr, score_side)
+            _, _, candle_q[score_side] = latest_candle(closed, score_atr, score_side)
             score_zones = [z for z in smc.supply_demand(closed)
                            if z["dir"] == ("demand" if score_side == "long" else "supply")]
             score_zones.sort(key=lambda z: -z["idx"])
@@ -128,7 +129,7 @@ def render(exch, top, min_vol, min_rr, max_stop_atr, risk_pct, equity, proxy,
                 zlo, zhi = float(score_zones[0]["bot"]), float(score_zones[0]["top"])
                 zone_inside[score_side] = zlo <= score_price <= zhi
                 zone_dist[score_side] = (0.0 if zone_inside[score_side] else
-                    min(abs(score_price-zlo), abs(score_price-zhi)) / atr)
+                    min(abs(score_price-zlo), abs(score_price-zhi)) / score_atr)
             else:
                 zone_inside[score_side], zone_dist[score_side] = False, None
             swing_kind = "L" if score_side == "long" else "H"
@@ -137,7 +138,7 @@ def render(exch, top, min_vol, min_rr, max_stop_atr, risk_pct, equity, proxy,
                        and _g(sw, "kind") == swing_kind
                        and int(_g(sw, "confirmed_at", 0)) <= t]
             anchor_idx = int(_g(anchors[-1], "idx")) if anchors else None
-            av_scores[score_side] = (avwap_context(closed, score_side, atr, anchor_idx)["score"]
+            av_scores[score_side] = (avwap_context(closed, score_side, score_atr, anchor_idx)["score"]
                                      if anchor_idx is not None else None)
         vol_now = float(ind["vol_ratio"].iloc[t]) if pd.notna(ind["vol_ratio"].iloc[t]) else None
         candle_dir = ("up" if closed["close"].iloc[t] > closed["open"].iloc[t] else

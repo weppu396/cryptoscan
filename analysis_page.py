@@ -138,8 +138,10 @@ def render(exch, top, min_vol, min_rr, max_stop_atr, risk_pct, equity, proxy,
                        and _g(sw, "kind") == swing_kind
                        and int(_g(sw, "confirmed_at", 0)) <= t]
             anchor_idx = int(_g(anchors[-1], "idx")) if anchors else None
-            av_scores[score_side] = (avwap_context(closed, score_side, score_atr, anchor_idx)["score"]
-                                     if anchor_idx is not None else None)
+            av_ctx = (avwap_context(closed, score_side, score_atr, anchor_idx)
+                      if anchor_idx is not None else None)
+            av_scores[score_side] = (av_ctx["score"] if av_ctx and av_ctx.get("usable")
+                                     else None)
         vol_now = float(ind["vol_ratio"].iloc[t]) if pd.notna(ind["vol_ratio"].iloc[t]) else None
         candle_dir = ("up" if closed["close"].iloc[t] > closed["open"].iloc[t] else
                       "down" if closed["close"].iloc[t] < closed["open"].iloc[t] else None)

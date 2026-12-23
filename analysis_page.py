@@ -13,6 +13,7 @@ from core.candles import latest as latest_candle
 from core.indicators import compute_all
 from core.models import Decision, Layer, ReadinessInput, Stage, new_id
 from core.volume import avwap_context, volume_profile
+from coin_intelligence import analyze_sides
 from strategy.risk import plan_rr
 
 try:
@@ -67,7 +68,7 @@ def render(exch, top, min_vol, min_rr, max_stop_atr, risk_pct, equity, proxy,
     sym = c1.text_input("Symbol", "BTC/USDT:USDT", key="an_sym")
     setup_tf = c2.selectbox("Setup timeframe", ["1h", "4h", "15m"], index=0,
                             key="an_tf")
-    side = c3.radio("Direction", ["short", "long"], horizontal=True, key="an_side")
+    side = c3.radio("Detailed chart view (scores remain independent)", ["short", "long"], horizontal=True, key="an_side")
 
     o1, o2, o3 = st.columns(3)
     vol_opt = o1.checkbox("Require volume", key="an_vol")
@@ -114,6 +115,55 @@ def render(exch, top, min_vol, min_rr, max_stop_atr, risk_pct, equity, proxy,
         price = float(df["close"].iloc[-1])
         ind = compute_all(df, cfg)
         atr = float(ind["atr"].iloc[-1] or 0) or price * 0.01
+
+        # Coin Intelligence: independently score both directions from completed candles.
+        score_price = float(closed["close"].iloc[-1])
+        candle_q, zone_dist, zone_inside, av_scores = {}, {}, {}, {}
+        for score_side in ("long", "short"):
+            _, _, candle_q[score_side] = latest_candle(closed, atr, score_side)
+            score_zones = [z for z in smc.supply_demand(closed)
+                           if z["dir"] == ("demand" if score_side == "long" else "supply")]
+            score_zones.sort(key=lambda z: -z["idx"])
+            if score_zones:
+                zlo, zhi = float(score_zones[0]["bot"]), float(score_zones[0]["top"])
+                zone_inside[score_side] = zlo <= score_price <= zhi
+                zone_dist[score_side] = (0.0 if zone_inside[score_side] else
+                    min(abs(score_price-zlo), abs(score_price-zhi)) / atr)
+            else:
+                zone_inside[score_side], zone_dist[score_side] = False, None
+            swing_kind = "L" if score_side == "long" else "H"
+            anchors = [sw for sw in (getattr(frame, "swings", None) or [])
+                       if _g(sw, "layer") == Layer.EXTERNAL
+                       and _g(sw, "kind") == swing_kind
+                       and int(_g(sw, "confirmed_at", 0)) <= t]
+            anchor_idx = int(_g(anchors[-1], "idx")) if anchors else None
+            av_scores[score_side] = (avwap_context(closed, score_side, atr, anchor_idx)["score"]
+                                     if anchor_idx is not None else None)
+        vol_now = float(ind["vol_ratio"].iloc[t]) if pd.notna(ind["vol_ratio"].iloc[t]) else None
+        candle_dir = ("up" if closed["close"].iloc[t] > closed["open"].iloc[t] else
+                      "down" if closed["close"].iloc[t] < closed["open"].iloc[t] else None)
+        score_values = analyze_sides(
+            bias=bias, external=ext, internal=inn, events=frame.events,
+            bar_index=t, candle_quality=candle_q, zone_distance_atr=zone_dist,
+            in_zone=zone_inside, avwap_score=av_scores, volume_ratio=vol_now,
+            candle_direction=candle_dir, close=score_price,
+            ema_fast=float(ind["ema_fast"].iloc[t]) if pd.notna(ind["ema_fast"].iloc[t]) else None,
+            ema_slow=float(ind["ema_slow"].iloc[t]) if pd.notna(ind["ema_slow"].iloc[t]) else None,
+            rsi=float(ind["rsi"].iloc[t]) if pd.notna(ind["rsi"].iloc[t]) else None,
+            adx=float(ind["adx"].iloc[t]) if pd.notna(ind["adx"].iloc[t]) else None)
+        st.subheader("Coin Intelligence — directional confluence")
+        score_cols = st.columns(2)
+        for col, score_side, title in ((score_cols[0], "long", "LONG"),
+                                       (score_cols[1], "short", "SHORT")):
+            item = score_values[score_side]
+            col.metric(f"{title} score", f"{item['score']}%")
+            col.caption(f"{item['description']} · evidence coverage {item['coverage']}%")
+            col.dataframe(pd.DataFrame(item["details"]), hide_index=True,
+                          use_container_width=True, height=245)
+        st.caption("Heuristic confluence scores, not calibrated win probabilities. "
+                   "Long and Short scores are independent and do not need to total 100%. "
+                   "Only completed candles are used for these scores.")
+
 
         want = "up" if side == "long" else "down"
         bias_ok = bias == want

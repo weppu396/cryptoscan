@@ -44,7 +44,7 @@ def _bias(htf, cfg) -> str:
 
 
 def _panel(n: dict):
-    st.markdown(f"**DECISION** `{n['decision']}` — {n['action']}")
+    st.markdown("**Selected-side setup diagnostics**")
     rows = {
         "Price": f"{n['price']:,.6g}",
         "Level": f"{n['level']:,.6g}" if n["level"] else "—",
@@ -56,9 +56,9 @@ def _panel(n: dict):
     st.dataframe(pd.DataFrame([rows]).T.rename(columns={0: "value"}),
                  use_container_width=True)
     if n["actionable"]:
-        st.success("Actionable — every enabled mandatory check passed.")
+        st.success("All enabled readiness checks pass for this chart view.")
     else:
-        st.info("Not actionable.")
+        st.info("One or more readiness checks are still missing.")
 
 
 def render(exch, top, min_vol, min_rr, max_stop_atr, risk_pct, equity, proxy,

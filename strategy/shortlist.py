@@ -13,7 +13,8 @@ from core.structure2 import run
 from core.tfs import chart_minutes
 from strategy.setups import Setup, scan_bos_retest
 
-PAIRS = (("30m", "3m"), ("1h", "5m"), ("4h", "30m"))
+# Requested models: daily context + 30m entry; 4h context + 15m entry.
+PAIRS = (("1d", "30m"), ("4h", "15m"))
 
 
 def _channel(df, swings, direction, atr, timestamp):
@@ -54,7 +55,7 @@ def _net_rr(setup, cfg, target):
 
 def signal_window(htf, ltf):
     """Swing signals may be revalidated for eight closed 30m candles."""
-    bars = 8 if htf == "4h" else 4
+    bars = 8 if htf in ("4h", "1d") else 4
     return bars * pd.Timedelta(minutes=chart_minutes(ltf))
 
 
@@ -92,7 +93,8 @@ def scan_pair(symbol, high, low, cfg, htf, ltf, now):
             break
         signal_now = prefix.index[-1] + step
         options = _scan_closed_pair(symbol, high, prefix, cfg, htf, ltf, signal_now)
-        if htf == "4h":
+        if htf == "4h" and ltf == "30m":
+            # This legacy watch helper is calibrated for 30m trigger candles.
             pullback = confirmed_swing_pullback(symbol, high, prefix, cfg, signal_now)
             if pullback is not None:
                 options.append(pullback)
@@ -490,24 +492,18 @@ def _scan_closed_pair(symbol, high, low, cfg, htf, ltf, now):
 
 
 def shortlist(candidates):
-    """Return up to six plans, prioritizing swing and allowing one per coin."""
-    best = sorted(candidates, key=lambda s: (-s.meta["net_tp2"], -s.meta["net_weighted"],
+    """Return up to six unique coins, comparing both timeframe models equally."""
+    best = sorted(candidates, key=lambda s: (-s.meta["net_weighted"], -s.meta["net_tp2"],
                                             -s.meta["candle_score"], s.symbol))
     chosen, used = [], set()
-    for swing in (True, False):
-        limit = 6 - len(chosen)
-        if limit == 0:
+    for setup in best:
+        coin = setup.symbol.split("/")[0]
+        if coin in used:
+            continue
+        chosen.append(setup)
+        used.add(coin)
+        if len(chosen) >= 6:
             break
-        count = 0
-        for setup in best:
-            coin = setup.symbol.split("/")[0]
-            if (setup.meta["htf"] == "4h") != swing or coin in used:
-                continue
-            chosen.append(setup)
-            used.add(coin)
-            count += 1
-            if count == limit:
-                break
     return chosen
 
 

@@ -823,7 +823,7 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
     candle_failure_counts = {}
     pattern_condition_counts = {}
     pattern_condition_rows = []
-    pairs = (("4h", "30m"),) if swing_only else PAIRS
+    pairs = (("4h", "15m"),) if swing_only else PAIRS
     timeframes = tuple(dict.fromkeys(tf for pair in pairs for tf in pair))
     for symbol in symbols:
         frames = {tf: _load(ex, symbol, tf, 300, 60) for tf in timeframes}
@@ -835,7 +835,8 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
                 continue
             complete += 1
             swing_checked += int(htf == "4h")
-            if htf == '4h':
+            if htf == '4h' and ltf == '30m':
+                # The legacy watch-plan generator is specifically 4h + 30m.
                 plan = swing_watch(low_symbol, high, low, cfg, now)
                 if plan is not None:
                     watch.append(plan)
@@ -863,7 +864,8 @@ def cached_shortlist(exchange, top, min_vol, max_stop_atr,
              if scan_time - setup.meta["confirmed_at"]
              < signal_window(setup.meta["htf"], setup.meta["ltf"])]
     swing_qualified = len({setup.symbol for setup in fresh if setup.meta["htf"] == "4h"})
-    selected = sorted(fresh, key=lambda s: (s.meta["htf"] != "4h", -s.meta["net_tp2"], -s.meta["net_weighted"]))
+    selected = sorted(fresh, key=lambda s: (-s.meta["net_weighted"], -s.meta["net_tp2"],
+                                            -s.meta["candle_score"], s.symbol))
     audit = {
         "strategy_gate_counts": gate_counts,
         "swing_gate_counts": swing_gate_counts,

@@ -9,17 +9,24 @@ from core.models import Layer
 from strategy import shortlist as research
 
 
-def test_shortlist_prioritizes_swing_and_ranks_by_net_reward_to_risk():
-    def row(symbol, htf, score):
+def test_shortlist_compares_models_fairly_and_keeps_one_setup_per_coin():
+    def row(symbol, htf, weighted, score):
         return SimpleNamespace(symbol=symbol, meta={"htf": htf, "candle_score": score,
-                                                    "net_weighted": 4.0, "net_tp2": score / 25})
-    rows = [row(f"S{i}/USDT", "4h", 100 - i) for i in range(4)]
-    rows += [row(f"D{i}/USDT", "30m", 95 - i) for i in range(8)]
-    rows.append(row("S0/USDT", "1h", 100))
+                                                    "net_weighted": weighted, "net_tp2": score / 25})
+    rows = [row(f"D{i}/USDT", "1d", 3.0 + i / 10, 80 + i) for i in range(4)]
+    rows += [row(f"S{i}/USDT", "4h", 4.0 - i / 10, 100 - i) for i in range(4)]
+    rows.append(row("S0/USDT", "1d", 9.0, 100))
     selected = research.shortlist(rows)
     assert len(selected) == 6
-    assert sum(s.meta["htf"] == "4h" for s in selected) == 4
-    assert [s.symbol for s in selected] == ["S0/USDT", "S1/USDT", "S2/USDT", "S3/USDT", "D0/USDT", "D1/USDT"]
+    assert [s.symbol for s in selected] == ["S0/USDT", "S1/USDT", "S2/USDT",
+                                             "D3/USDT", "S3/USDT", "D2/USDT"]
+    assert len({s.symbol.split("/")[0] for s in selected}) == len(selected)
+
+
+def test_requested_research_pairs_and_signal_windows():
+    assert research.PAIRS == (("1d", "30m"), ("4h", "15m"))
+    assert research.signal_window("1d", "30m") == pd.Timedelta(hours=4)
+    assert research.signal_window("4h", "15m") == pd.Timedelta(hours=2)
 
 
 def test_channel_uses_structural_boundaries_and_rejects_a_broken_channel():
